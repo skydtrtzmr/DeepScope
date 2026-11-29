@@ -84,7 +84,7 @@ function ScopeGraph({ data, domain, contextId, path, matchFirstAny }: {
       <div className="graph-outer dim-subgraph">
         <div className="knowledge-graph">
           <ExplorerCanvas
-            categoryColors={colors} frameBeforeEntry
+            categoryColors={colors} frameBeforeEntry wheelZoom={false} controls
             key={contextId}
             contextId={contextId}
             view={view}
@@ -137,8 +137,8 @@ export function DimensionValue({ domain, field, value, scope, path, matchFirstAn
         <Link domain={domain} to={address(domain, scope ? '/' + scope : '/', true)}>{scope || '根目录'}</Link>
         {path.map(([key, entry], i) => <span key={i} className="breadcrumb-seg">
           <span aria-hidden="true">›</span>
-          {i === path.length - 1 ? <span aria-current="page">{entry} <span className="classification-field">{key}</span></span> :
-            <Link domain={domain} to={classificationAddress(domain, scope, path.slice(0, i + 1), matchFirstAny)}>{entry} <span className="classification-field">{key}</span></Link>}
+          {i === path.length - 1 ? <span aria-current="page"><small>{key}</small> {entry}</span> :
+            <Link domain={domain} to={classificationAddress(domain, scope, path.slice(0, i + 1), matchFirstAny)}><small>{key}</small> {entry}</Link>}
         </span>)}
       </nav>}
       <h1 className="page-title">

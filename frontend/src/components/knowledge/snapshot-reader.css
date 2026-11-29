@@ -309,7 +309,11 @@ ul.toc-content .depth-3{padding-left:3rem}
 }
 
 /* 维度值页 */
-.dim-value{max-width:860px}
+.dim-value,.folder-scope-graph{max-width:860px}
+.dim-value .breadcrumb{column-gap:8px;row-gap:5px}
+.dim-value .breadcrumb-seg{gap:8px;max-width:100%;overflow-wrap:anywhere}
+.dim-value .breadcrumb small{color:#526578;font-size:.85em}
+@media(min-width:1100px){.knowledge-layout[data-has-right="false"]{grid-template-columns:minmax(230px,290px) minmax(0,1fr) 320px}}
 .dim-field-badge{
   display:inline-block;vertical-align:middle;margin-left:12px;
   font-size:12px;font-weight:400;color:#6c757d;
@@ -389,7 +393,7 @@ ul.toc-content .depth-3{padding-left:3rem}
 .classification-toggle{display:grid;place-items:center;width:34px;flex:none;color:#455d72;border-radius:6px;cursor:pointer}
 .classification-toggle:hover{background:#eaf1f7}
 .classification-link{display:flex;flex:1;min-width:0;align-items:center;gap:8px;padding:10px 13px 10px 0;color:inherit;text-decoration:none;font-weight:600}
-.classification-link .dir-group-count{flex:none;margin-left:auto}
+.classification-link .dir-group-count{flex:none}
 .classification-chevron.is-open{transform:rotate(90deg)}
 .folder-classification-body{border-top:1px solid #e5ecf2;padding:10px 13px}
 .knowledge-graph-heading .graph-expand-button{display:grid;place-items:center;width:32px;height:32px;color:#285878}
@@ -411,3 +415,11 @@ ul.toc-content .depth-3{padding-left:3rem}
 .dim-selected-hint{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .dim-selected-hint button{border:1px solid #c7d2df;border-radius:5px;padding:3px 10px;background:white;color:#285878;cursor:pointer}
 .graph-controls{flex-wrap:wrap}
+
+.local-graph-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:7px 18px;border-top:1px solid #e3eaf0;font-size:13px}
+.local-graph-actions button,.graph-domain-settings button{border:1px solid #c9d6e0;border-radius:5px;padding:4px 9px;color:#265778;background:white}
+.local-graph-actions button:disabled,.graph-domain-settings button:disabled{opacity:.5}
+.graph-domain-settings{margin-top:12px;border:0;border-top:1px solid #dae3ed;padding:8px 0}
+.graph-domain-settings label{display:flex;align-items:center;justify-content:space-between;margin:5px 0}
+.graph-domain-settings input[type=number]{width:55px;border:1px solid #bccbd7;border-radius:4px}
+.knowledge-aggregation-options{max-height:78vh;overflow-y:auto}

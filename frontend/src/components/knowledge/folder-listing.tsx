@@ -59,7 +59,6 @@ function FolderContents({ domain, folderId, order, path, matchFirstAny = false }
       return <ClassificationCard key={classificationAddress(domain, folderId, next, matchFirstAny)} {...{ domain, folderId, order, matchFirstAny }} path={next} count={group.count} />;
     })}
     {pages.length > 0 && <section className="page-list">
-      <h3 className="page-list-title">本层文档（{first.page_total}）</h3>
       <ul className="page-list-ul">{pages.map(page => <li key={page.id} className="page-item">
         <Link domain={domain} to={address(domain, page.id)} className="page-item-title">
           <FileText size={15} aria-hidden="true" /><span>{page.title}</span>
@@ -88,8 +87,8 @@ function ClassificationCard({ domain, folderId, order, path, count, matchFirstAn
       <Link className="classification-link" domain={domain} to={classificationAddress(domain, folderId, path, matchFirstAny)}>
         <Layers className="classification-icon" size={16} aria-hidden="true" />
         <span className="classification-value">{value}</span>
-        <span className="classification-field">{field}</span>
         <span className="dir-group-count" aria-label={count + ' 个条目'}>{count}</span>
+        <span className="classification-field">{field}</span>
       </Link>
     </div>
     <div id={contentsId} className="folder-classification-body" hidden={!open}>

@@ -1,36 +1,36 @@
+import { GraphPreferencesPanel } from './graph-preferences';
 import { createContext, useContext, useEffect, useRef, useMemo, useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, SlidersHorizontal } from 'lucide-react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
 import { buildCategoryColorMap } from '@/lib/graph-color';
-import { dimensionsQuery, useChildren } from './util';
+import { base, read, dimensionsQuery, useChildren } from './util';
 
 const DEFAULT_EXPANSION_THRESHOLD = '10';
 
 const Preferences = createContext<{ relatedThreshold: string; setRelatedThreshold: (value: string) => void; showFiles: boolean; setShowFiles: (show: boolean) => void; orders: Record<string, string[]>; save: (scope: string, order?: string[]) => void }>({ relatedThreshold: DEFAULT_EXPANSION_THRESHOLD, setRelatedThreshold: () => {}, showFiles: true, setShowFiles: () => {}, orders: {}, save: () => {} });
 
 export function AggregationPreferences({ domain, children }: { domain: string; children: ReactNode }) {
-  const key = 'deepscope:dimension-order:' + domain;
-  const filesKey = 'deepscope:directory-files:' + domain;
-  const thresholdKey = 'deepscope:related-expand-threshold:' + domain;
-  const [relatedThreshold, setRelatedThreshold] = useState(() => {
-    const saved = localStorage.getItem(thresholdKey);
-    return saved && /^\d+$/.test(saved) ? saved : DEFAULT_EXPANSION_THRESHOLD;
-  });
-  useEffect(() => {
-    if (relatedThreshold !== '') localStorage.setItem(thresholdKey, relatedThreshold);
-  }, [thresholdKey, relatedThreshold]);
-  const [showFiles, setShowFiles] = useState(() => localStorage.getItem(filesKey) !== 'false');
-  useEffect(() => { localStorage.setItem(filesKey, String(showFiles)); }, [filesKey, showFiles]);
-  const [orders, setOrders] = useState<Record<string, string[]>>(() => {
-    try { return JSON.parse(localStorage.getItem(key) || '{}') ?? {}; } catch { return {}; }
-  });
-  useEffect(() => { localStorage.setItem(key, JSON.stringify(orders)); }, [key, orders]);
-  const save = (scope: string, order?: string[]) => setOrders(current => {
-    const next = { ...current };
-    if (order === undefined) delete next[scope]; else next[scope] = order;
-    return next;
-  });
-  return <Preferences.Provider value={{ orders, save, showFiles, setShowFiles, relatedThreshold, setRelatedThreshold }}>{children}</Preferences.Provider>;
+  type Options = {orders:Record<string,string[]>; show_files:boolean; threshold:number};
+  const client = useQueryClient();
+  const queryKey = ['directory-settings',domain];
+  const url = base+'/'+encodeURIComponent(domain)+'/directory-settings';
+  const query = useQuery({queryKey, queryFn:({signal})=>read<Options>(url,signal), staleTime:Infinity});
+  const change = useMutation({ scope:{id:url}, mutationFn:async (patch:object) => {
+    const response = await fetch(url,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(patch)});
+    if(!response.ok) throw new Error('目录设置保存失败');
+    return await response.json() as Options;
+  },onSuccess:options=>client.setQueryData(queryKey,options)});
+  const [editingThreshold, editThreshold] = useState<string>();
+  const relatedThreshold = editingThreshold ?? String(query.data?.threshold ?? DEFAULT_EXPANSION_THRESHOLD);
+  function setRelatedThreshold(value:string) {
+    editThreshold(value);
+    if(value!=='') change.mutate({threshold:Number(value)},{onSuccess:()=>editThreshold(undefined)});
+  }
+  const save = (scope:string,order?:string[])=>change.mutate({scope,order:order ?? null});
+  const setShowFiles = (value:boolean)=>change.mutate({show_files:value});
+  return <Preferences.Provider value={{orders:query.data?.orders ?? {},save,showFiles:query.data?.show_files ?? true,setShowFiles,relatedThreshold,setRelatedThreshold}}>
+    {(query.error || change.error) && <p role="alert">{(query.error ?? change.error)?.message}</p>}{children}
+  </Preferences.Provider>;
 }
 
 export function useRelatedExpansionThreshold() {
@@ -129,6 +129,7 @@ export function AggregationPanel({ domain, folder }: { domain: string; folder: s
           onBlur={() => { if (relatedThreshold === '') setRelatedThreshold(DEFAULT_EXPANSION_THRESHOLD); }} />
         <small id="related-expansion-hint">关联数低于阈值时展开全部分组，0 表示关闭。</small>
       </div>
+      <GraphPreferencesPanel key={domain} domain={domain} />
     </div>
   </details>;
 }

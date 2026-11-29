@@ -3,7 +3,7 @@ import { getRelatedNodes } from '@/lib/related-nodes';
 import { selectionStates } from '@/lib/graph-presentation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Graph } from '@antv/g6';
-import { SINGLE_NODE_DRAG, SINGLE_NODE_FORCE_DRAG } from '@/lib/single-node-force-drag';
+import { SINGLE_NODE_FORCE_DRAG } from '@/lib/single-node-force-drag';
 import { buildCategoryColorMap } from '@/lib/graph-color';
 import type { Projection, ViewNode } from '@/types/graph-view';
 import type { DisplaySettings } from '@/types/graph';
@@ -28,7 +28,7 @@ type CanvasProps = {
   onClear: () => void; onSelect: (node: ViewNode) => void; onToggle: (node: ViewNode) => void;
   onExplore?: (node: ViewNode) => void; onHover?: (id: string | null) => void;
   categoryColors?: Map<string, string>; frameBeforeEntry?: boolean;
-  controls?: boolean; layout?: 'force' | 'hierarchy';
+  wheelZoom?: boolean; controls?: boolean; layout?: 'force' | 'hierarchy';
   display?: Partial<DisplaySettings>;
   elementStates?: Record<string, string[]>; trackSelection?: boolean;
 };
@@ -41,7 +41,7 @@ const forceLayout = {
 };
 
 export function ExplorerCanvas({ view, contextId, selectedId, onClear, onSelect, onToggle, onExplore, onHover,
-  categoryColors, frameBeforeEntry = false, elementStates, trackSelection = false, controls, layout = 'force', display }: CanvasProps) {
+  categoryColors, frameBeforeEntry = false, elementStates, trackSelection = false, wheelZoom = true, controls, layout = 'force', display }: CanvasProps) {
   const container = useRef<HTMLDivElement>(null);
   const graph = useRef<Graph | null>(null);
   const states = useMemo(() => elementStates ?? highlightStates(view, selectedId), [elementStates, view, selectedId]);
@@ -57,10 +57,10 @@ export function ExplorerCanvas({ view, contextId, selectedId, onClear, onSelect,
   useEffect(() => {
     if (!container.current) return;
     const instance = new Graph({ container: container.current, autoResize: true, padding: frameBeforeEntry ? 20 : 0, animation: { duration: 250 },
-      behaviors: ['drag-canvas', 'zoom-canvas', layout === 'force' ? { type: SINGLE_NODE_FORCE_DRAG, fixed: false } : 'drag-element'],
+      behaviors: ['drag-canvas', ...(wheelZoom ? ['zoom-canvas'] : []), layout === 'force' ? { type: SINGLE_NODE_FORCE_DRAG, fixed: false } : 'drag-element'],
       layout: layout === 'hierarchy' ? { type: 'antv-dagre', rankdir: 'LR', ranksep: 140, nodesep: 40 } : { ...forceLayout, preLayout: frameBeforeEntry, animation: true },
-      node: { type: 'circle', style: { size: 28, opacity: 1, halo: false, labelText: d => String(d.data?.label ?? ''), labelPlacement: 'bottom', labelFill: '#0f172a', labelFontSize: 11, labelBackground: true, labelBackgroundFill: '#ffffff', labelBackgroundOpacity: 0.6, labelPadding: [2, 6], shadowColor: 'rgba(0,0,0,0.08)', shadowBlur: 4, cursor: 'grab' }, state: { selected: { stroke: '#4338ca', lineWidth: 5 }, highlighted: { stroke: '#6366f1', lineWidth: 3, halo: true, haloLineWidth: 16, haloStroke: '#6366f1', haloStrokeOpacity: .15 }, related: { stroke: '#6366f1', lineWidth: 3 }, muted: { opacity: 0.2 } } },
-      edge: { type: d => String(d.type ?? 'line'), style: { opacity: 1, lineWidth: 1 }, state: { related: { stroke: '#4f46e5', lineWidth: 3, labelFill: '#312e81' }, muted: { opacity: 0.12 } } },
+      node: { type: 'circle', style: { size: 28, opacity: 1, halo: false, labelText: d => String(d.data?.label ?? ''), labelPlacement: 'bottom', labelFill: '#0f172a', labelFontSize: 11, labelBackground: true, labelBackgroundFill: '#ffffff', labelBackgroundOpacity: 0.6, labelPadding: [2, 6], shadowColor: 'rgba(0,0,0,0.08)', shadowBlur: 4, cursor: 'grab' }, state: { selected: { stroke: '#4338ca', lineWidth: 5 }, highlighted: { stroke: '#6366f1', lineWidth: 3, halo: true, haloLineWidth: 16, haloStroke: '#6366f1', haloStrokeOpacity: .15 }, related: { stroke: '#6366f1', lineWidth: 3 }, muted: { opacity: 0.65 } } },
+      edge: { type: d => String(d.type ?? 'line'), style: { opacity: 1, lineWidth: 1 }, state: { related: { stroke: '#4f46e5', lineWidth: 3, labelFill: '#312e81' }, muted: { opacity: 0.55 } } },
     });
     instance.once('afterdraw', () => {
       if (!frameBeforeEntry && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -116,7 +116,7 @@ export function ExplorerCanvas({ view, contextId, selectedId, onClear, onSelect,
       else if (node && ['both', 'dblclick'].includes(current.current.trigger)) current.current.onExplore?.(node);
     });
     return () => { cancelClick(); graph.current = null; ready.current = false; drawnView.current = null; lastContext.current = ''; instance.destroy(); };
-  }, [layout, frameBeforeEntry]);
+  }, [layout, frameBeforeEntry, wheelZoom]);
   useEffect(() => {
     const instance = graph.current;
     if (!instance) return;
@@ -160,7 +160,7 @@ export function ExplorerCanvas({ view, contextId, selectedId, onClear, onSelect,
           return;
         }
         if (host.style.visibility !== 'hidden') {
-          if (incremental) instance.setBehaviors(['drag-canvas', 'zoom-canvas', SINGLE_NODE_DRAG]);
+          if (incremental) await instance.layout({ ...forceLayout, alpha: 0.32, center: { strength: 0 }, animation: true });
           return;
         }
         await frame(instance, true);

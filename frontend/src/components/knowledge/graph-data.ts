@@ -14,12 +14,12 @@ export type Edge = NeighborPage['edges'][number];
 export const edgeKey = (e: Edge) => JSON.stringify([e.source, e.target, e.type]);
 export type Batch = { parent: string; nodes: NeighborNode[]; edges: Edge[] };
 
-export function entityGraph(root: NeighborNode, batches: Batch[]) {
+export function entityGraph(root: NeighborNode, batches: Batch[], capacity = Infinity) {
   const records = new Map([[root.id, root]]);
   const nodes = new Map<string, ViewNode>();
   const edges = new Map<string, Projection['edges'][number]>();
   function add(page: NeighborNode, parentId?: string) {
-    if (nodes.has(page.id)) return;
+    if (nodes.has(page.id) || nodes.size >= capacity) return;
     records.set(page.id, page);
     nodes.set(page.id, pageNode(page, parentId ? (nodes.get(parentId)?.depth ?? 0) + 1 : 0, parentId));
   }
@@ -31,6 +31,6 @@ export function entityGraph(root: NeighborNode, batches: Batch[]) {
       edges.set(id, { id, source: e.source, target: e.target, kind: 'relation' });
     }
   }
-  const view: Projection = { rootId: root.id, nodes: [...nodes.values()], edges: [...edges.values()], total: nodes.size };
+  const view: Projection = { rootId: root.id, nodes: [...nodes.values()], edges: [...edges.values()].filter(e=>nodes.has(e.source) && nodes.has(e.target)), total: nodes.size };
   return { records, view };
 }

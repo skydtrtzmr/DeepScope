@@ -21,20 +21,14 @@ export type GraphSettings = {
   maxTotalNodes?: number;
 };
 
-function NumberSetting({ label, min, max, value, change }: {
-  label: string; min: number; max: number; value: number; change: (n: number) => void;
-}) {
-  return <label>{label}<input type="number" min={min} max={max} value={value}
-    onChange={e => change(Math.min(max, Math.max(min, Math.floor(Number(e.target.value)))))} /></label>;
-}
-
 function Dot({ node, colors }: { node: ViewNode; colors: Map<string, string> }) {
   return <span aria-hidden="true" className="local-graph-dot" style={{ backgroundColor: node.kind === 'group' ? '#818cf8' : colors.get(node.entity?.type ?? '') ?? getNodeColor(node.entity?.type) }} />;
 }
 
-export function LocalGraphExplorer({ domain, page, graph, config, groupedView, grouped, setGrouped, selection, select, setExtra, toggleGroup, moreGroups, close, colors }: {
+export function LocalGraphExplorer({ domain, page, graph, config, groupedView, grouped, setGrouped, selection, select, setExtra, toggleGroup, moreGroups, reset, prefs, close, colors }: {
   colors: Map<string, string>; domain: string; page: NeighborNode; graph: ReturnType<typeof entityGraph>; config?: GraphSettings; groupedView: Projection;
-  moreGroups?: { loading: boolean; load: () => void };
+  reset: () => void; prefs?: {depth:number;neighbors:number;layers:number;breadth:number;batch:number;tracking:boolean};
+  moreGroups?: { label: string; load: () => void };
   grouped: boolean; setGrouped: (value: boolean) => void; selection: string | null; select: (id: string | null) => void;
   setExtra: React.Dispatch<React.SetStateAction<Batch[]>>; toggleGroup: (node: ViewNode) => void; close: () => void;
 }) {
@@ -47,15 +41,9 @@ export function LocalGraphExplorer({ domain, page, graph, config, groupedView, g
   const [expanding, setExpanding] = useState(false);
   const [expandMessage, setExpandMessage] = useState('');
   const [history, setHistory] = useState<string[]>([]);
-  const [customDepth, setDepth] = useState<number>();
-  const [customLimit, setLimit] = useState<number>();
-  const [customBatch, setBatch] = useState<number>();
-  const [customLayers, setLayers] = useState<number>();
-  const [customBreadth, setBreadth] = useState<number>();
-  const [customTrack, setTrack] = useState<boolean>();
-  const depth = customDepth ?? config?.highlight?.depth ?? 1;
-  const limit = customLimit ?? config?.highlight?.directRelations ?? 5;
-  const tracking = customTrack ?? config?.display?.trackSelectedNode ?? true;
+  const depth = prefs?.depth ?? config?.highlight?.depth ?? 1;
+  const limit = prefs?.neighbors ?? config?.highlight?.directRelations ?? 5;
+  const tracking = prefs?.tracking ?? config?.display?.trackSelectedNode ?? true;
   function choose(id: string | null, toggle = true) {
     setExpandMessage('');
     setHover(null);
@@ -64,14 +52,16 @@ export function LocalGraphExplorer({ domain, page, graph, config, groupedView, g
     select(id);
   }
   const capacity = config?.maxTotalNodes === 0 ? Infinity : config?.maxTotalNodes ?? 100;
-  const batchSize = customBatch ?? config?.batchLoad?.pageSize ?? 5;
+  const batchSize = prefs?.batch ?? config?.batchLoad?.pageSize ?? 5;
   const view = grouped ? groupedView : graph.view;
   const selected = view.nodes.find(n => n.id === selection);
+  const target = selected ?? view.nodes.find(n=>n.id===page.id);
   const record = selected && graph.records.get(selected.id);
   const detail = useQuery({ ...pageQuery(domain, false, selected?.id ?? ''), enabled: !!record });
-  const neighborOptions = neighborsQuery(domain, selected?.id ?? '');
-  const neighbors = useInfiniteQuery({ ...neighborOptions, queryKey: [...neighborOptions.queryKey, 'explorer'], enabled: !!record && !grouped });
-  const visibleEdges = useMemo(() => new Set(view.edges.map(e => e.id)), [view]);
+  const targetRecord = target && graph.records.get(target.id);
+  const neighborOptions = neighborsQuery(domain, target?.id ?? '');
+  const neighbors = useInfiniteQuery({ ...neighborOptions, queryKey: [...neighborOptions.queryKey, 'explorer'], enabled: !!targetRecord });
+  const visibleEdges = useMemo(() => new Set(graph.view.edges.map(e => e.id)), [graph.view]);
   const pending = neighbors.data?.pages.some(p => p.edges.some(e => !visibleEdges.has(edgeKey(e))));
   const data = useMemo<GraphData>(() => ({
     nodes: view.nodes.map(n => {
@@ -81,8 +71,11 @@ export function LocalGraphExplorer({ domain, page, graph, config, groupedView, g
     }),
     edges: view.edges.map(e => ({ ...e, label: e.kind === 'membership' ? '聚合成员' : '引用' })),
   }), [view, graph.records, colors]);
-  const range = useMemo(() => selected ? getRelatedNodes(data, selected.id, limit, depth) : null,
-    [data, selected, limit, depth]);
+  const traversal = useMemo(() => selected?.kind === 'group' ? data : {
+    nodes: data.nodes.filter(n=>graph.records.has(n.id)), edges:view.edges.filter(e=>e.kind==='relation')
+  }, [selected?.kind,data,graph.records,view]);
+  const range = useMemo(() => selected ? getRelatedNodes(traversal, selected.id, limit, depth) : null,
+    [traversal, selected, limit, depth]);
   const colorsByName = useMemo(() => new Map(data.nodes.map(n => [n.category!, n.style!.fill!])), [data]);
   const categories = useMemo(() => [...colorsByName.keys()].sort((a,b) => a.localeCompare(b,'zh')), [colorsByName]);
   const elementStates = useMemo(() => selectionStates(data, selected?.id ?? null, hover,
@@ -103,28 +96,30 @@ export function LocalGraphExplorer({ domain, page, graph, config, groupedView, g
   const fm = detail.data?.frontmatter;
   const fields = (detail.data?.display_fields ?? Object.keys(fm ?? {})).filter(f => f !== 'title' && fm?.[f] != null);
   async function explore() {
-    if (!selected || busy.current || graph.records.size >= capacity) return;
+    if (!target || busy.current || graph.records.size >= capacity) return;
     busy.current = true;
     setExpanding(true);
     try {
       const pages = pending ? neighbors.data?.pages : (await neighbors.fetchNextPage()).data?.pages;
       if (!pages || !active.current) return;
-      const knownPeers = new Set(view.edges.flatMap(e => e.source === selected.id ? [e.target] : e.target === selected.id ? [e.source] : []));
+      const knownPeers = new Set(graph.view.edges.flatMap(e => e.source === target.id ? [e.target] : e.target === target.id ? [e.source] : []));
       const nodes = pages.flatMap(p => p.nodes).filter(n => !knownPeers.has(n.id)).slice(0, Math.min(batchSize, capacity - graph.records.size));
       const ids = new Set(nodes.map(n => n.id));
       const edges = pages.flatMap(p => p.edges).filter(e => ids.has(e.source) || ids.has(e.target));
-      if (nodes.length) setExtra(prev => [...prev, { parent: selected.id, nodes, edges }]);
+      if (nodes.length) setExtra(prev => [...prev, { parent: target.id, nodes, edges }]);
+    } catch (error) {
+      if (active.current) setExpandMessage((error as Error).message);
     } finally {
       busy.current = false;
       if (active.current) setExpanding(false);
     }
   }
-  const layers = customLayers ?? config?.explore?.n ?? 1;
-  const breadth = customBreadth ?? config?.explore?.m ?? 5;
+  const layers = prefs?.layers ?? config?.explore?.n ?? 1;
+  const breadth = prefs?.breadth ?? config?.explore?.m ?? 5;
   async function expandLayers(node: ViewNode) {
     choose(node.id, false);
     if (node.kind === 'group') { toggleGroup(node); return; }
-    if (grouped || busy.current) return;
+    if (busy.current) return;
     busy.current = true;
     setExpanding(true);
     setExpandMessage('');
@@ -150,7 +145,7 @@ export function LocalGraphExplorer({ domain, page, graph, config, groupedView, g
             for (const peer of slice.nodes) {
               if (visited.has(peer.id)) continue;
               visited.add(peer.id);
-              if (!onCanvas.has(peer.id)) batch.nodes.push(peer);
+              batch.nodes.push(peer);
               onCanvas.add(peer.id);
               next.push(peer.id);
               traversed++;
@@ -196,16 +191,25 @@ export function LocalGraphExplorer({ domain, page, graph, config, groupedView, g
       {groupedView.nodes.some(n => n.kind === 'group') && <label><input type="checkbox" checked={grouped} onChange={e => { const next = e.target.checked ? groupedView : graph.view;
         setGrouped(e.target.checked);
         if (selection && !next.nodes.some(n => n.id === selection)) select(page.id); }} />按维度聚合</label>}
-      <details className="local-graph-settings"><summary>图谱设置</summary><div>
-        <NumberSetting label="高亮深度" min={0} max={config?.highlight?.depthMax ?? 3} value={depth} change={setDepth} />
-        <NumberSetting label="每层邻居上限" min={0} max={config?.highlight?.directRelationsMax ?? 99} value={limit} change={setLimit} />
-        <NumberSetting label="探索深度" min={1} max={config?.explore?.nMax ?? 6} value={layers} change={setLayers} />
-        <NumberSetting label="每层加载数量" min={1} max={config?.explore?.mMax ?? 20} value={breadth} change={setBreadth} />
-        <NumberSetting label="每批邻居数量" min={1} max={config?.batchLoad?.pageSizeMax ?? 30} value={batchSize} change={setBatch} />
-        <label><input type="checkbox" checked={tracking} onChange={e => setTrack(e.target.checked)} />跟踪选中节点</label>
-      </div></details>
+      <button onClick={reset}>重置图谱</button>
       <button disabled={!history.length} onClick={() => { select(history[history.length - 1]); setHistory(prev => prev.slice(0, -1)); setHover(null); }}>上一节点</button>
       <button onClick={() => choose(page.id, false)}><Crosshair size={15} />选中中心节点</button>
+    </div>
+    <div className="local-graph-actions">
+      <strong>{selected?.label ?? page.title}</strong>
+      {selected?.kind === 'group' ? <>
+        <button onClick={()=>toggleGroup(selected)}>{selected.expanded ? '收起分类':'展开分类'}</button>
+        {selected.expanded && moreGroups && <button onClick={moreGroups.load}>{moreGroups.label}</button>}
+      </> : <>
+        <button disabled={!target || expanding || graph.records.size >= capacity} onClick={()=>target && void expandLayers(target)}>
+          {expanding ? '正在探索…' : '探索 '+layers+' 跳'}</button>
+        <small>每个实体最多 {breadth} 个邻居</small>
+        <button disabled={!targetRecord || expanding || neighbors.isFetching || !(pending || neighbors.hasNextPage) || graph.records.size >= capacity}
+          onClick={()=>void explore()}>更多直接关联</button>
+        {targetRecord && <small>已载入 {new Set(graph.view.edges.flatMap(e=>e.source===targetRecord.id?[e.target]:e.target===targetRecord.id?[e.source]:[])).size} / {neighbors.data?.pages[0]?.total ?? '…'}</small>}
+        {record && record.id!==page.id && <Link domain={domain} to={address(domain,record.id)}>打开知识页 ↗</Link>}
+      </>}
+      {expandMessage && <small role="status">{expandMessage}</small>}
     </div>
     <GraphWorkspace canvas={<ExplorerCanvas categoryColors={colors} frameBeforeEntry view={view} contextId={page.id}
         display={config?.display} elementStates={elementStates} trackSelection={tracking} selectedId={selected?.id ?? null} onHover={setHover} onSelect={n => choose(n.id)} onClear={() => choose(null)} onToggle={toggleGroup} onExplore={n => void expandLayers(n)} />}
@@ -219,21 +223,15 @@ export function LocalGraphExplorer({ domain, page, graph, config, groupedView, g
             <dl>
               {fields.map(f => <div className="local-graph-field" key={f}><dt>{f}</dt><dd>{Array.isArray(fm![f]) ? (fm![f] as unknown[]).join('、') : typeof fm![f] === 'object' ? JSON.stringify(fm![f]) : String(fm![f])}</dd></div>)}
             </dl>
-            {selected && record && !grouped && <button disabled={expanding} onClick={() => void expandLayers(selected)}>{expanding ? '正在展开…' : '多层展开'}</button>}
-            {expandMessage && <p role="status">{expandMessage}</p>}
-            {record && record.id !== page.id && <Link domain={domain} to={address(domain, record.id)}>打开知识页 ↗</Link>}
             {detail.error && record && <p role="alert">{detail.error.message}</p>}
-            {selected.kind === 'group' && <button onClick={() => toggleGroup(selected)}>{selected.expanded ? '收起分类' : '展开分类'}</button>}
+
           </> : <p>选择节点，查看属性和关联范围。</p>}
         </>}
       related={<>
           <RelatedNodeList relatedNodes={relatedNodes} selectedNodeId={selected?.id ?? null} highlightedNodeId={hover}
             selectNode={choose} highlightNode={setHover} categoryFilter={filter} setCategoryFilter={setFilter}
             categoryOptions={categories} categoryColorMap={colorsByName} />
-          {grouped && moreGroups && <button className="local-graph-more" disabled={moreGroups.loading}
-            onClick={moreGroups.load}>加载更多关联</button>}
-          {!grouped && record && (pending || neighbors.hasNextPage) && <button className="local-graph-more" disabled={neighbors.isFetching || expanding || graph.records.size >= capacity} onClick={() => void explore()}>探索更多关联</button>}
-          {neighbors.error && !grouped && record && <p role="alert">{neighbors.error.message} <button onClick={() => void neighbors.refetch()}>重试</button></p>}
+          {neighbors.error && record && <p role="alert">{neighbors.error.message} <button onClick={() => void neighbors.refetch()}>重试</button></p>}
         </>} />
   </>;
 }
