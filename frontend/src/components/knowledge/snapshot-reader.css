@@ -407,3 +407,7 @@ ul.toc-content .depth-3{padding-left:3rem}
 .classification-chevron,.classification-icon,.page-item-title svg{flex:none;color:#5782a8}
 .classification-value,.page-item-title span{min-width:0;overflow-wrap:anywhere}
 .classification-field{display:inline-block;max-width:38%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle;background:#edf3f8;color:#475f74;padding:1px 6px;border-radius:4px;font-size:12px;font-weight:500}
+
+.dim-selected-hint{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.dim-selected-hint button{border:1px solid #c7d2df;border-radius:5px;padding:3px 10px;background:white;color:#285878;cursor:pointer}
+.graph-controls{flex-wrap:wrap}

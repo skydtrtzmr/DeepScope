@@ -1,4 +1,4 @@
-import { pageNode, edgeKey } from './graph-data';
+import { pageNode, edgeKey, entityGraph, type Batch } from './graph-data';
 import { ArrowLeft, ArrowRight, ChevronRight, FileText, Folder, Layers, List, Network, Tag } from 'lucide-react';
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, createElement, type ReactNode } from 'react';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
@@ -12,7 +12,7 @@ import {
   read, resolvePageId, restoreScroll, stepHistory, useLocation, type Body,
 } from './util';
 import { AggregationPanel, AggregationPreferences, useAggregation, useSubjectColors, useRelatedExpansionThreshold } from './aggregation-preferences';
-import { LocalGraphExplorer } from './local-graph-explorer';
+import { LocalGraphExplorer, type GraphSettings } from './local-graph-explorer';
 import { DirectoryTree } from './directory-tree';
 import { FolderListing } from './folder-listing';
 import { relatedDimensionValue, relatedDirectory, type RelatedDirectory } from './related-page-tree';
@@ -207,6 +207,8 @@ function RelatedList({ tree, domain, directions, defaultOpen, depth = 0 }: {
 function Related({ domain, page }: { domain: string; page: Body }) {
   const [selected, select] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [useGroups, setGrouped] = useState(true);
+  const [extra, setExtra] = useState<Batch[]>([]);
   const modal = useRef<HTMLDialogElement>(null);
   const [enlarged, enlarge] = useState(false);
   const colors = useSubjectColors(domain);
@@ -274,9 +276,25 @@ function Related({ domain, page }: { domain: string; page: Body }) {
   }
   function pick(node: ViewNode) {
     select(current => current === node.id ? null : node.id);
-    toggleGroup(node);
   }
-  const selectedNode = selected ? view.nodes.find(n => n.id === selected) : undefined;
+  const config = useQuery({
+    queryKey: ['deepscope-graph-settings'], staleTime: Infinity,
+    queryFn: async ({ signal }) => {
+      const res = await fetch(new URL('app-config.json', document.baseURI), { signal });
+      if (!res.ok) throw new Error('无法读取图谱设置');
+      return await res.json() as GraphSettings;
+    },
+  }).data;
+  const capacity = config?.maxTotalNodes === 0 ? Infinity : config?.maxTotalNodes ?? 100;
+  const graph = useMemo(() => {
+    const nodes = related.slice(0, capacity - 1);
+    const ids = new Set([page.id, ...nodes.map(n => n.id)]);
+    const edges = relations.filter(e => ids.has(e.source) && ids.has(e.target));
+    return entityGraph(page, [{ parent: page.id, nodes, edges }, ...extra]);
+  }, [page, related, relations, extra, capacity]);
+  const grouped = useGroups && view.nodes.some(n => n.kind === 'group');
+  const inlineView = grouped ? view : graph.view;
+  const selectedNode = selected ? inlineView.nodes.find(n => n.id === selected) : undefined;
   // Draw once the first batch of neighbours is in: drawing the root alone and then adding the rest
   // runs a second layout pass that made the graph jump after the body had already settled.
   const loaded = query.error !== null || (query.data !== undefined && !dims.isPending);
@@ -286,11 +304,12 @@ function Related({ domain, page }: { domain: string; page: Body }) {
   useEffect(() => {
     if (autoExpand && hasNextPage && !isFetching && !isFetchNextPageError) void fetchNextPage();
   }, [autoExpand, hasNextPage, isFetching, isFetchNextPageError, fetchNextPage]);
-  const canvas = (suffix: string) => <ExplorerCanvas categoryColors={colors} frameBeforeEntry fitUpdates
-    key={JSON.stringify([page.id, orderKey, suffix])} contextId={page.id + ':' + orderKey + ':' + suffix} view={view}
-    selectedId={selected} onSelect={pick} onToggle={() => {}} onClear={() => select(null)} />;
+  const canvas = (suffix: string) => <ExplorerCanvas categoryColors={colors} frameBeforeEntry
+    key={JSON.stringify([page.id, orderKey, suffix])} contextId={page.id + ':' + orderKey + ':' + suffix} view={inlineView}
+    selectedId={selected} onSelect={pick} onToggle={toggleGroup} onClear={() => select(null)} />;
   const controls = <div className="graph-controls">
-    {selectedNode?.kind === 'entity' && selectedNode.id !== page.id && <Link domain={domain} to={address(domain, selectedNode.id)}>探索「{selectedNode.label}」</Link>}
+    {selectedNode?.kind === 'group' && <button onClick={() => toggleGroup(selectedNode)}>{selectedNode.expanded ? '收起分类' : '展开分类'}</button>}
+    {selectedNode?.kind === 'entity' && selectedNode.id !== page.id && <Link domain={domain} to={address(domain, selectedNode.id)}>打开「{selectedNode.label}」</Link>}
     {query.hasNextPage && <button type="button" disabled={query.isFetchingNextPage} onClick={() => query.fetchNextPage()}>加载更多关联</button>}
   </div>;
   return <div className="graph">
@@ -303,9 +322,9 @@ function Related({ domain, page }: { domain: string; page: Body }) {
     <div className="graph-outer"><div className="knowledge-graph">{loaded && canvas('inline')}</div></div>
     {controls}
     <dialog ref={modal} aria-label="关联图谱" className="knowledge-graph-dialog" onClose={() => enlarge(false)}>
-      {enlarged && <LocalGraphExplorer colors={colors} domain={domain} page={page} related={related} relations={relations} groupedView={view}
+      {enlarged && <LocalGraphExplorer colors={colors} domain={domain} page={page} graph={graph} config={config} groupedView={view}
         moreGroups={query.hasNextPage ? { loading: query.isFetchingNextPage, load: () => void query.fetchNextPage() } : undefined}
-        initialId={selected} toggleGroup={toggleGroup} close={() => modal.current?.close()} />}
+        selection={selected} select={select} grouped={grouped} setGrouped={setGrouped} setExtra={setExtra} toggleGroup={toggleGroup} close={() => modal.current?.close()} />}
     </dialog>
     {count > 0 && <section className="backlinks">
       <h3>关联页面（{count}）</h3>

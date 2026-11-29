@@ -1,15 +1,19 @@
 import { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { ExplorerCanvas } from '../graph/explorer-canvas';
 import { useAggregationOrders, useSubjectColors } from './aggregation-preferences';
 import { ClassificationContents } from './folder-listing';
 import type { Projection, ViewNode } from '@/types/graph-view';
-import { address, base, classificationAddress, dimensionAddress, dimensionValueQuery, Link, navigate, read, subjectKey, type DimensionPath, type ScopeGraphResponse } from './util';
+import { address, base, classificationAddress, dimensionAddress, dimensionValueQuery, Link, navigate, read, subjectKey, type DimensionPath, type ScopeGraphResponse, type DimensionValueResponse } from './util';
 
 
 /** scope 转展示名：取路径最后一段（“任务/年度” → “年度”）。 */
 function scopeTitle(scope: string): string {
   return scope.split('/').filter(Boolean).pop() ?? scope;
+}
+
+function combineBranches(results: UseQueryResult<DimensionValueResponse>[]) {
+  return { data: results.map(r => r.data), loading: results.some(r => r.isFetching), error: results.find(r => r.error)?.error?.message };
 }
 
 function ScopeGraph({ data, domain, contextId, path, matchFirstAny }: {
@@ -18,28 +22,63 @@ function ScopeGraph({ data, domain, contextId, path, matchFirstAny }: {
   const colors = useSubjectColors(domain);
   const [selected, select] = useState<string | null>(null);
 
-  const view = useMemo<Projection>(() => {
-    const nodes: ViewNode[] = data.subgraph.nodes.map(n => n.classification ? ({
-      id: n.id, label: n.title + '（' + n.classification.count + '）',
-      kind: 'group', depth: 1, count: n.classification.count,
-    }) : ({
-      id: n.id, label: n.title, kind: 'entity', depth: 1,
-      entity: { id: n.id, label: n.title, type: subjectKey(n), properties: {} },
-    }));
-    const edges = data.subgraph.edges.map(e => ({
-      id: JSON.stringify([e.source, e.target]), source: e.source, target: e.target, kind: 'relation' as const,
-    }));
-    return { nodes, edges, total: nodes.length, rootId: '' };
-  }, [data]);
-
-  const selectedNode = selected ? view.nodes.find(n => n.id === selected) : undefined;
-
-  function nodeAddress(node: ViewNode) {
-    const group = data.subgraph.nodes.find(n => n.id === node.id)?.classification;
-    return group ? classificationAddress(domain, group.folder,
-      [...path, [group.field, group.value]], matchFirstAny) : address(domain, node.id);
+  const orders = useAggregationOrders();
+  type Branch = { folder: string; path: DimensionPath };
+  const [expanded, setExpanded] = useState<Record<string, Branch>>({});
+  const children = useQueries({ queries: Object.values(expanded).map(branch => {
+    const [field, value] = branch.path[branch.path.length - 1];
+    return dimensionValueQuery(domain, field, value, branch.folder, branch.path, matchFirstAny, orders);
+  }), combine: combineBranches });
+  const { view, branches } = useMemo(() => {
+    const nodes = new Map<string, ViewNode>();
+    const edges = new Map<string, Projection['edges'][number]>();
+    const branches = new Map<string, Branch>();
+    const batches = new Map(Object.keys(expanded).map((id, i) => [id, children.data[i]]));
+    const add = (graph: ScopeGraphResponse, prefix: DimensionPath, parentId?: string) => {
+      const ids = new Map<string, string>();
+      for (const n of graph.subgraph.nodes) {
+        const group = n.classification;
+        const trail: DimensionPath = group ? [...prefix, [group.field, group.value]] : prefix;
+        const id = group ? 'group:' + JSON.stringify([group.folder, trail]) : n.id;
+        if (nodes.size >= 100 && !nodes.has(id)) continue;
+        ids.set(n.id, id);
+        if (group) branches.set(id, { folder: group.folder, path: trail });
+        nodes.set(id, { id, label: group ? n.title + '（' + group.count + '）' : n.title,
+          kind: group ? 'group' : 'entity', parentId, depth: prefix.length, expanded: !!expanded[id],
+          entity: group ? undefined : { id, label: n.title, type: subjectKey(n), properties: {} } });
+        if (parentId) {
+          const key = JSON.stringify(['member', parentId, id]);
+          edges.set(key, { id: key, source: parentId, target: id, kind: 'membership' });
+        }
+      }
+      for (const e of graph.subgraph.edges) {
+        const source = ids.get(e.source), target = ids.get(e.target);
+        if (!source || !target) continue;
+        const id = JSON.stringify([source, target]);
+        edges.set(id, { id, source, target, kind: 'relation' });
+      }
+      for (const id of ids.values()) {
+        const child = batches.get(id), branch = branches.get(id);
+        if (child && branch) add(child, branch.path, id);
+      }
+    };
+    add(data, path);
+    return { view: { nodes: [...nodes.values()], edges: [...edges.values()], total: data.count, rootId: '' }, branches };
+  }, [data, path, expanded, children.data]);
+  const selectedNode = view.nodes.find(n => n.id === selected);
+  function toggle(node: ViewNode) {
+    const branch = branches.get(node.id);
+    if (!branch) return;
+    setExpanded(old => {
+      const next = { ...old };
+      if (next[node.id]) delete next[node.id]; else next[node.id] = branch;
+      return next;
+    });
   }
-
+  function nodeAddress(node: ViewNode) {
+    const branch = branches.get(node.id);
+    return branch ? classificationAddress(domain, branch.folder, branch.path, matchFirstAny) : address(domain, node.id);
+  }
   return <>
     {data.count > 0 && (
       <div className="graph-outer dim-subgraph">
@@ -50,17 +89,20 @@ function ScopeGraph({ data, domain, contextId, path, matchFirstAny }: {
             contextId={contextId}
             view={view}
             selectedId={selected}
-            onSelect={(node: ViewNode) => select(node.id)}
-            onToggle={node => navigate(nodeAddress(node))}
+            onSelect={(node: ViewNode) => select(old => old === node.id ? null : node.id)}
+            onToggle={toggle}
             onClear={() => select(null)}
           />
         </div>
       </div>
     )}
     {data.subgraph.nodes.some(node => node.classification) && <p className="dim-status">图谱覆盖 {data.subgraph.represented ?? data.subgraph.nodes.length} / {data.count} 个实体</p>}
+    {children.loading && <p role="status">正在加载分类…</p>}
+    {children.error && <p role="alert">{children.error}</p>}
+    {Object.keys(expanded).length > 0 && view.nodes.length >= 100 && <p>已达 100 个节点，可打开子分类继续查看。</p>}
     {selectedNode && (
       <p className="dim-selected-hint">
-        已选中「{selectedNode.label}」 · <Link domain={domain} to={nodeAddress(selectedNode)}>{selectedNode.kind === 'group' ? '打开子分类' : '打开页面'}</Link>
+        已选中「{selectedNode.label}」 {selectedNode.kind === 'group' && <button onClick={() => toggle(selectedNode)}>{selectedNode.expanded ? '收起分类' : '展开分类'}</button>}  <Link domain={domain} to={nodeAddress(selectedNode)}>{selectedNode.kind === 'group' ? '打开子分类' : '打开页面'}</Link>
       </p>
     )}
   </>;
@@ -79,7 +121,7 @@ export function FolderScopeGraph({ domain, folderId }: { domain: string; folderI
     <h2 className="folder-group-title">范围图谱</h2>
     {query.error ? <p role="alert">{query.error.message}</p> : query.data && <>
       {query.data.subgraph.truncated && <p className="dim-truncated">图谱展示前 {query.data.subgraph.nodes.length} 个节点</p>}
-      <ScopeGraph data={query.data} domain={domain} contextId={JSON.stringify([domain, folderId, orders])} path={[]} matchFirstAny={false} />
+      <ScopeGraph key={JSON.stringify([domain, folderId, orders])} data={query.data} domain={domain} contextId={JSON.stringify([domain, folderId, orders])} path={[]} matchFirstAny={false} />
     </>}
   </section>;
 }
@@ -118,7 +160,7 @@ export function DimensionValue({ domain, field, value, scope, path, matchFirstAn
             {data.subgraph.truncated && <span className="dim-truncated">图谱展示前 {data.subgraph.nodes.length} 个节点</span>}
           </div>
 
-          <ScopeGraph data={data} domain={domain} contextId={JSON.stringify([domain, field, value, scope, path, orders])}
+          <ScopeGraph key={JSON.stringify([domain, scope, field, value, path, orders])} data={data} domain={domain} contextId={JSON.stringify([domain, field, value, scope, path, orders])}
             path={path.length ? path : [[field, value]]} matchFirstAny={!path.length || matchFirstAny} />
 
           <div className="dim-group-list">

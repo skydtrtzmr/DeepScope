@@ -3,7 +3,7 @@ import { getRelatedNodes } from '@/lib/related-nodes';
 import { selectionStates } from '@/lib/graph-presentation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Graph } from '@antv/g6';
-import { SINGLE_NODE_FORCE_DRAG } from '@/lib/single-node-force-drag';
+import { SINGLE_NODE_DRAG, SINGLE_NODE_FORCE_DRAG } from '@/lib/single-node-force-drag';
 import { buildCategoryColorMap } from '@/lib/graph-color';
 import type { Projection, ViewNode } from '@/types/graph-view';
 import type { DisplaySettings } from '@/types/graph';
@@ -27,7 +27,7 @@ type CanvasProps = {
   view: Projection; contextId: string; selectedId: string | null;
   onClear: () => void; onSelect: (node: ViewNode) => void; onToggle: (node: ViewNode) => void;
   onExplore?: (node: ViewNode) => void; onHover?: (id: string | null) => void;
-  categoryColors?: Map<string, string>; frameBeforeEntry?: boolean; fitUpdates?: boolean;
+  categoryColors?: Map<string, string>; frameBeforeEntry?: boolean;
   controls?: boolean; layout?: 'force' | 'hierarchy';
   display?: Partial<DisplaySettings>;
   elementStates?: Record<string, string[]>; trackSelection?: boolean;
@@ -41,7 +41,7 @@ const forceLayout = {
 };
 
 export function ExplorerCanvas({ view, contextId, selectedId, onClear, onSelect, onToggle, onExplore, onHover,
-  categoryColors, frameBeforeEntry = false, fitUpdates = false, elementStates, trackSelection = false, controls, layout = 'force', display }: CanvasProps) {
+  categoryColors, frameBeforeEntry = false, elementStates, trackSelection = false, controls, layout = 'force', display }: CanvasProps) {
   const container = useRef<HTMLDivElement>(null);
   const graph = useRef<Graph | null>(null);
   const states = useMemo(() => elementStates ?? highlightStates(view, selectedId), [elementStates, view, selectedId]);
@@ -130,13 +130,19 @@ export function ExplorerCanvas({ view, contextId, selectedId, onClear, onSelect,
       const positions = new Map<string, { x: number; y: number }>();
       const changedContext = lastContext.current !== contextId;
       if (!changedContext) for (const node of instance.getNodeData()) {
-        const x = Number(node.style?.x), y = Number(node.style?.y);
+        const [x, y] = instance.getElementPosition(node.id);
         if (Number.isFinite(x) && Number.isFinite(y)) positions.set(node.id, { x, y });
       }
       const center = { x: (container.current?.clientWidth ?? 800) / 2, y: (container.current?.clientHeight ?? 600) / 2 };
       lastContext.current = contextId;
       const statesAtRender = current.current.states;
-      instance.setData(canvasData(view, positions, center, colors, statesAtRender, layout, display));
+      const incremental = frameBeforeEntry && !changedContext && container.current?.style.visibility === 'visible' && layout === 'force';
+      const host = container.current!;
+      const mx = Math.min(40, host.clientWidth / 4), my = Math.min(34, host.clientHeight / 4);
+      const [left, top] = incremental ? instance.getCanvasByViewport([mx, my]) : [0, 0];
+      const [right, bottom] = incremental ? instance.getCanvasByViewport([host.clientWidth - mx, host.clientHeight - my]) : [0, 0];
+      instance.setData(canvasData(view, positions, center, colors, statesAtRender, layout, display,
+        incremental ? { left, right, top, bottom } : undefined));
       // G6 render starts entry/exit animation and force layout together. Do not await
       // its completion here: the next interaction must be free to interrupt the layout.
       instance.once('afterdraw', () => {
@@ -144,7 +150,7 @@ export function ExplorerCanvas({ view, contextId, selectedId, onClear, onSelect,
         drawnView.current = view;
         if (!dragging.current && current.current.states !== statesAtRender) void instance.setElementState(current.current.states, false);
       });
-      void instance.render().then(async () => {
+      void (incremental ? instance.draw() : instance.render()).then(async () => {
         const host = container.current;
         if (!host || cancelled || graph.current !== instance) return;
         drawnView.current = view;
@@ -154,8 +160,7 @@ export function ExplorerCanvas({ view, contextId, selectedId, onClear, onSelect,
           return;
         }
         if (host.style.visibility !== 'hidden') {
-          if (fitUpdates) await frame(instance, true);
-          if (!cancelled && graph.current === instance && layout === 'force') await instance.layout({ ...forceLayout, alpha: 0.001, animation: true });
+          if (incremental) instance.setBehaviors(['drag-canvas', 'zoom-canvas', SINGLE_NODE_DRAG]);
           return;
         }
         await frame(instance, true);
@@ -190,7 +195,7 @@ export function ExplorerCanvas({ view, contextId, selectedId, onClear, onSelect,
       if (!cancelled) setError('');
     }).catch(e => { if (!cancelled) setError(e instanceof Error ? e.message : '画布渲染失败'); });
     return () => { cancelled = true; };
-  }, [view, contextId, frameBeforeEntry, fitUpdates, colors, layout, display]);
+  }, [view, contextId, frameBeforeEntry, colors, layout, display]);
   useEffect(() => {
     const instance = graph.current;
     if (instance && !dragging.current && drawnView.current === current.current.view) {

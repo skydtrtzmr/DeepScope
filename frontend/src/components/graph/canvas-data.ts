@@ -17,7 +17,7 @@ function groupBy<T>(items: T[], key: (item: T) => string | undefined) {
 
 export function canvasData(view: Projection, positions: Map<string, Point>, center: Point,
   colors: Map<string, string>, states: Record<string, string[]>, layout: 'force' | 'hierarchy',
-  display?: Partial<DisplaySettings>): GraphData {
+  display?: Partial<DisplaySettings>, bounds?: { left: number; right: number; top: number; bottom: number }): GraphData {
   const siblings = groupBy(view.nodes, node => node.parentId);
   const angles = new Map<string, number>();
   for (const family of siblings.values()) {
@@ -31,6 +31,20 @@ export function canvasData(view: Projection, positions: Map<string, Point>, cent
       const parent = positions.get(node.parentId ?? '') ?? center;
       const angle = angles.get(node.id)!;
       position = node.id === view.rootId ? center : { x: parent.x + Math.cos(angle) * 100, y: parent.y + Math.sin(angle) * 100 };
+      if (bounds) {
+        // Prefer space around the parent that is still visible at the user's current zoom.
+        let best = -Infinity;
+        for (const radius of [84, 56, 112]) {
+          for (let step = 0; step < 16; step++) {
+            const direction = angle + step * Math.PI / 8;
+            const x = Math.max(bounds.left, Math.min(bounds.right, parent.x + radius * Math.cos(direction)));
+            const y = Math.max(bounds.top, Math.min(bounds.bottom, parent.y + radius * Math.sin(direction)));
+            let clearance = 90;
+            for (const other of positions.values()) clearance = Math.min(clearance, Math.hypot(x - other.x, y - other.y));
+            if (clearance > best) { best = clearance; position = { x, y }; }
+          }
+        }
+      }
       positions.set(node.id, position);
     }
     const size = group ? 40 : node.kind === 'anchor' || node.kind === 'scope' ? 36 : 28;

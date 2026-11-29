@@ -1,4 +1,4 @@
-import { entityGraph, subjectTitle, edgeKey, type Edge, type Batch } from './graph-data';
+import { entityGraph, subjectTitle, edgeKey, type Batch } from './graph-data';
 import { GraphWorkspace } from '../graph/graph-workspace';
 import { EntityDetail } from '../graph/entity-detail';
 import { selectionStates } from '@/lib/graph-presentation';
@@ -13,7 +13,7 @@ import { getNodeColor } from '@/lib/graph-color';
 import type { Projection, ViewNode } from '@/types/graph-view';
 import { address, subjectKey, neighborsQuery, pageQuery, Link, type NeighborNode } from './util';
 
-type GraphSettings = {
+export type GraphSettings = {
   highlight?: { depth: number; depthMax: number; directRelations: number; directRelationsMax: number };
   explore?: { m: number; n: number; mMax: number; nMax: number };
   display?: Partial<DisplaySettings>;
@@ -32,13 +32,12 @@ function Dot({ node, colors }: { node: ViewNode; colors: Map<string, string> }) 
   return <span aria-hidden="true" className="local-graph-dot" style={{ backgroundColor: node.kind === 'group' ? '#818cf8' : colors.get(node.entity?.type ?? '') ?? getNodeColor(node.entity?.type) }} />;
 }
 
-export function LocalGraphExplorer({ domain, page, related, relations, groupedView, initialId, toggleGroup, moreGroups, close, colors }: {
-  colors: Map<string, string>; domain: string; page: NeighborNode; related: NeighborNode[]; relations: Edge[]; groupedView: Projection;
+export function LocalGraphExplorer({ domain, page, graph, config, groupedView, grouped, setGrouped, selection, select, setExtra, toggleGroup, moreGroups, close, colors }: {
+  colors: Map<string, string>; domain: string; page: NeighborNode; graph: ReturnType<typeof entityGraph>; config?: GraphSettings; groupedView: Projection;
   moreGroups?: { loading: boolean; load: () => void };
-  initialId: string | null; toggleGroup: (node: ViewNode) => void; close: () => void;
+  grouped: boolean; setGrouped: (value: boolean) => void; selection: string | null; select: (id: string | null) => void;
+  setExtra: React.Dispatch<React.SetStateAction<Batch[]>>; toggleGroup: (node: ViewNode) => void; close: () => void;
 }) {
-  const [grouped, setGrouped] = useState(() => groupedView.nodes.some(n => n.id === initialId && n.kind === 'group'));
-  const [selection, select] = useState<string | null>(initialId ?? page.id);
   const [filter, setFilter] = useState<string[]>([]);
   const [hover, setHover] = useState<string | null>(null);
   const client = useQueryClient();
@@ -54,14 +53,6 @@ export function LocalGraphExplorer({ domain, page, related, relations, groupedVi
   const [customLayers, setLayers] = useState<number>();
   const [customBreadth, setBreadth] = useState<number>();
   const [customTrack, setTrack] = useState<boolean>();
-  const config = useQuery({
-    queryKey: ['deepscope-graph-settings'], staleTime: Infinity,
-    queryFn: async ({ signal }) => {
-      const res = await fetch(new URL('app-config.json', document.baseURI), { signal });
-      if (!res.ok) throw new Error('无法读取图谱设置');
-      return await res.json() as GraphSettings;
-    },
-  }).data;
   const depth = customDepth ?? config?.highlight?.depth ?? 1;
   const limit = customLimit ?? config?.highlight?.directRelations ?? 5;
   const tracking = customTrack ?? config?.display?.trackSelectedNode ?? true;
@@ -72,15 +63,8 @@ export function LocalGraphExplorer({ domain, page, related, relations, groupedVi
     if (selection && selection !== id) setHistory(prev => [...prev, selection]);
     select(id);
   }
-  const [extra, setExtra] = useState<Batch[]>([]);
   const capacity = config?.maxTotalNodes === 0 ? Infinity : config?.maxTotalNodes ?? 100;
   const batchSize = customBatch ?? config?.batchLoad?.pageSize ?? 5;
-  const graph = useMemo(() => {
-    const nodes = related.slice(0, capacity - 1);
-    const ids = new Set([page.id, ...nodes.map(n => n.id)]);
-    const edges = relations.filter(e => ids.has(e.source) && ids.has(e.target));
-    return entityGraph(page, [{ parent: page.id, nodes, edges }, ...extra]);
-  }, [page, related, relations, extra, capacity]);
   const view = grouped ? groupedView : graph.view;
   const selected = view.nodes.find(n => n.id === selection);
   const record = selected && graph.records.get(selected.id);
@@ -209,7 +193,9 @@ export function LocalGraphExplorer({ domain, page, related, relations, groupedVi
     </div>
     <div className="local-graph-toolbar">
       <span>{view.nodes.length} 个节点 / {view.edges.length} 条连线</span>
-      {groupedView.nodes.some(n => n.kind === 'group') && <label><input type="checkbox" checked={grouped} onChange={e => { setGrouped(e.target.checked); choose(page.id, false); setHistory([]); setFilter([]); }} />按维度聚合</label>}
+      {groupedView.nodes.some(n => n.kind === 'group') && <label><input type="checkbox" checked={grouped} onChange={e => { const next = e.target.checked ? groupedView : graph.view;
+        setGrouped(e.target.checked);
+        if (selection && !next.nodes.some(n => n.id === selection)) select(page.id); }} />按维度聚合</label>}
       <details className="local-graph-settings"><summary>图谱设置</summary><div>
         <NumberSetting label="高亮深度" min={0} max={config?.highlight?.depthMax ?? 3} value={depth} change={setDepth} />
         <NumberSetting label="每层邻居上限" min={0} max={config?.highlight?.directRelationsMax ?? 99} value={limit} change={setLimit} />
