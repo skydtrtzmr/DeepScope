@@ -43,8 +43,8 @@ function ScopeGraph({ data, domain, contextId, path, matchFirstAny }: {
         if (nodes.size >= 100 && !nodes.has(id)) continue;
         ids.set(n.id, id);
         if (group) branches.set(id, { folder: group.folder, path: trail });
-        nodes.set(id, { id, label: group ? n.title + '（' + group.count + '）' : n.title,
-          kind: group ? 'group' : 'entity', parentId, depth: prefix.length, expanded: !!expanded[id],
+        nodes.set(id, { id, label: group ? group.field + '：' + n.title + '（' + group.count + '）' : n.title,
+          kind: group ? 'group' : 'entity', count: group?.count, parentId, depth: prefix.length - path.length + 1, expanded: !!expanded[id],
           entity: group ? undefined : { id, label: n.title, type: subjectKey(n), properties: {} } });
         if (parentId) {
           const key = JSON.stringify(['member', parentId, id]);
@@ -91,6 +91,7 @@ function ScopeGraph({ data, domain, contextId, path, matchFirstAny }: {
             selectedId={selected}
             onSelect={(node: ViewNode) => select(old => old === node.id ? null : node.id)}
             onToggle={toggle}
+            onOpen={node => navigate(nodeAddress(node))}
             onClear={() => select(null)}
           />
         </div>

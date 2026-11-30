@@ -26,7 +26,7 @@ async function frame(instance: Graph, fitBothAxes = false) {
 type CanvasProps = {
   view: Projection; contextId: string; selectedId: string | null;
   onClear: () => void; onSelect: (node: ViewNode) => void; onToggle: (node: ViewNode) => void;
-  onExplore?: (node: ViewNode) => void; onHover?: (id: string | null) => void;
+  onOpen?: (node: ViewNode) => void; onExplore?: (node: ViewNode) => void; onHover?: (id: string | null) => void;
   categoryColors?: Map<string, string>; frameBeforeEntry?: boolean;
   wheelZoom?: boolean; controls?: boolean; layout?: 'force' | 'hierarchy';
   display?: Partial<DisplaySettings>;
@@ -35,20 +35,21 @@ type CanvasProps = {
 
 const forceLayout = {
   type: 'd3-force' as const,
+  x: { strength: 0.06 }, y: { strength: 0.06 },
   link: { distance: 170, strength: 0.6 }, manyBody: { strength: -180 },
-  collide: { radius: 68, strength: 1 }, center: { strength: 0.1 },
+  collide: { radius: 68, strength: 1 }, center: { strength: 0 },
   alphaMin: 0.002, alphaDecay: 0.05, velocityDecay: 0.5,
 };
 
-export function ExplorerCanvas({ view, contextId, selectedId, onClear, onSelect, onToggle, onExplore, onHover,
+export function ExplorerCanvas({ view, contextId, selectedId, onClear, onSelect, onToggle, onOpen, onExplore, onHover,
   categoryColors, frameBeforeEntry = false, elementStates, trackSelection = false, wheelZoom = true, controls, layout = 'force', display }: CanvasProps) {
   const container = useRef<HTMLDivElement>(null);
   const graph = useRef<Graph | null>(null);
   const states = useMemo(() => elementStates ?? highlightStates(view, selectedId), [elementStates, view, selectedId]);
   const colors = useMemo(() => categoryColors ?? buildCategoryColorMap(view.nodes.map(n => n.entity?.type)), [view, categoryColors]);
   const trigger = display?.expandTrigger ?? 'rightclick';
-  const current = useRef({ view, states, onClear, onSelect, onToggle, onExplore, onHover, trigger });
-  current.current = { view, states, onClear, onSelect, onToggle, onExplore, onHover, trigger };
+  const current = useRef({ view, states, onClear, onSelect, onToggle, onOpen, onExplore, onHover, trigger });
+  current.current = { view, states, onClear, onSelect, onToggle, onOpen, onExplore, onHover, trigger };
   const dragging = useRef(false);
   const [error, setError] = useState('');
   const ready = useRef(false);
@@ -59,7 +60,7 @@ export function ExplorerCanvas({ view, contextId, selectedId, onClear, onSelect,
     const instance = new Graph({ container: container.current, autoResize: true, padding: frameBeforeEntry ? 20 : 0, animation: { duration: 250 },
       behaviors: ['drag-canvas', ...(wheelZoom ? ['zoom-canvas'] : []), layout === 'force' ? { type: SINGLE_NODE_FORCE_DRAG, fixed: false } : 'drag-element'],
       layout: layout === 'hierarchy' ? { type: 'antv-dagre', rankdir: 'LR', ranksep: 140, nodesep: 40 } : { ...forceLayout, preLayout: frameBeforeEntry, animation: true },
-      node: { type: 'circle', style: { size: 28, opacity: 1, halo: false, labelText: d => String(d.data?.label ?? ''), labelPlacement: 'bottom', labelFill: '#0f172a', labelFontSize: 11, labelBackground: true, labelBackgroundFill: '#ffffff', labelBackgroundOpacity: 0.6, labelPadding: [2, 6], shadowColor: 'rgba(0,0,0,0.08)', shadowBlur: 4, cursor: 'grab' }, state: { selected: { stroke: '#4338ca', lineWidth: 5 }, highlighted: { stroke: '#6366f1', lineWidth: 3, halo: true, haloLineWidth: 16, haloStroke: '#6366f1', haloStrokeOpacity: .15 }, related: { stroke: '#6366f1', lineWidth: 3 }, muted: { opacity: 0.65 } } },
+      node: { type: 'circle', style: { opacity: 1, halo: false, labelText: d => String(d.data?.label ?? ''), labelPlacement: 'bottom', labelFill: '#0f172a', labelFontSize: 11, labelBackground: true, labelBackgroundFill: '#ffffff', labelBackgroundOpacity: 0.6, labelPadding: [2, 6], shadowColor: 'rgba(0,0,0,0.08)', shadowBlur: 4, cursor: 'grab' }, state: { selected: { halo: true, haloStroke: '#52627e', haloLineWidth: 8, haloStrokeOpacity: .2 }, highlighted: { halo: true, haloLineWidth: 7, haloStroke: '#6366f1', haloStrokeOpacity: .15 }, related: { stroke: '#52627e', lineWidth: 2 }, muted: { opacity: 0.65 } } },
       edge: { type: d => String(d.type ?? 'line'), style: { opacity: 1, lineWidth: 1 }, state: { related: { stroke: '#4f46e5', lineWidth: 3, labelFill: '#312e81' }, muted: { opacity: 0.55 } } },
     });
     instance.once('afterdraw', () => {
@@ -102,7 +103,7 @@ export function ExplorerCanvas({ view, contextId, selectedId, onClear, onSelect,
       const node = current.current.view.nodes.find(n => n.id === id);
       cancelClick();
       if (!node) return;
-      if (node.kind === 'group' || (current.current.onExplore && ['both', 'dblclick'].includes(current.current.trigger))) {
+      if (node.kind === 'group' || current.current.onOpen || (current.current.onExplore && ['both', 'dblclick'].includes(current.current.trigger))) {
         pendingClick = setTimeout(() => current.current.onSelect(node), 200);
       } else current.current.onSelect(node);
     });
@@ -113,6 +114,7 @@ export function ExplorerCanvas({ view, contextId, selectedId, onClear, onSelect,
       const id = event.target.id;
       const node = current.current.view.nodes.find(n => n.id === id);
       if (node?.kind === 'group') current.current.onToggle(node);
+      else if (node && current.current.onOpen) current.current.onOpen(node);
       else if (node && ['both', 'dblclick'].includes(current.current.trigger)) current.current.onExplore?.(node);
     });
     return () => { cancelClick(); graph.current = null; ready.current = false; drawnView.current = null; lastContext.current = ''; instance.destroy(); };
@@ -160,7 +162,7 @@ export function ExplorerCanvas({ view, contextId, selectedId, onClear, onSelect,
           return;
         }
         if (host.style.visibility !== 'hidden') {
-          if (incremental) await instance.layout({ ...forceLayout, alpha: 0.32, center: { strength: 0 }, animation: true });
+          if (incremental) await instance.layout({ ...forceLayout, alpha: 0.65, animation: true });
           return;
         }
         await frame(instance, true);

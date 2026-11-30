@@ -101,7 +101,7 @@ function GroupBranch({ domain, folder, order, branch, count, depth, activePage, 
       </button>
       <Link domain={domain} to={classificationAddress(domain, folder, path)} className="dir-link dir-row-link" aria-current={current ? 'page' : undefined}>
         <Layers className="dir-icon dir-group-icon" size={14} aria-hidden="true" />
-        <span>{branch[branch.length - 1]}</span>
+        <span>{order[branch.length - 1]}：{branch[branch.length - 1]}</span>
         <span className="dir-group-count" aria-label={count + ' 个条目'}>{count}</span>
       </Link>
     </div>

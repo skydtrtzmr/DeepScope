@@ -25,7 +25,7 @@ export function GraphPreferencesPanel({domain}: {domain:string}) {
       edit(undefined); report('已保存到本业务域');
     } catch(e) { report((e as Error).message); } finally { busy(false); }
   }
-  const fields = [['layers','探索深度（跳）',1,6],['breadth','每个实体的探索广度',1,20],['batch','每批成员或直接关联数',1,10],
+  const fields = [['batch','每批成员或直接关联数',1,10],
     ['depth','高亮深度（跳）',0,3],['neighbors','每个实体的高亮邻居数',0,99]] as const;
   return <fieldset disabled={saving} className="graph-domain-settings"><legend>图谱探索</legend>
     {fields.map(([key,label,min,max]) => <label key={key}>{label}<input type="number" min={min} max={max} value={value[key]}

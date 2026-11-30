@@ -90,7 +90,7 @@ export function project(data: Dataset, context: Context, dimensions: Dimension[]
       const nextPath = [...path, JSON.stringify([dimension.id, value])];
       const id = `group:${JSON.stringify([key, nextPath])}`;
       const open = expanded.has(id);
-      nodes.set(id, { id, label: `${value ?? '未分类'} · ${bucket.length}`, kind: 'group', count: bucket.length,
+      nodes.set(id, { id, label: `${dimension.label || dimension.field}：${value ?? '未分类'} · ${bucket.length}`, kind: 'group', count: bucket.length,
         parentId, depth: path.length + 1, expanded: open });
       connect(parentId, id);
       if (open) visit(bucket, id, level + 1, nextPath);

@@ -12,7 +12,7 @@ import {
   address, base, fresh, isFolderPath, Link, navigate, neighborsQuery, pageQuery,
   read, resolvePageId, restoreScroll, stepHistory, useLocation, type Body, type NeighborPage,
 } from './util';
-import { AggregationPanel, AggregationPreferences, useAggregation, useSubjectColors, useRelatedExpansionThreshold } from './aggregation-preferences';
+import { AggregationPanel, AggregationPreferences, useAggregation, useAggregationOrders, useSubjectColors, useRelatedExpansionThreshold } from './aggregation-preferences';
 import { LocalGraphExplorer, type GraphSettings } from './local-graph-explorer';
 import { DirectoryTree } from './directory-tree';
 import { FolderListing } from './folder-listing';
@@ -151,7 +151,7 @@ const Article = memo(function Article({ source, domain, link, ids }: { source: s
 
 // Local graph, top of the right sidebar (Quartz graph widget).
 // Neighbours are aggregated (not filtered): grouped into one node per value of the
-type GroupPage = NeighborPage & { groups: {value:string;count:number}[] };
+type GroupPage = NeighborPage & { groups: {value:string;label:string;count:number}[] };
 const groupResults = (queries: UseQueryResult<GroupPage>[]) => ({ pages: queries.map(q => q.data), error: queries.find(q=>q.error)?.error?.message });
 
 function RelatedList({ tree, domain, directions, defaultOpen, depth = 0 }: {
@@ -166,8 +166,7 @@ function RelatedList({ tree, domain, directions, defaultOpen, depth = 0 }: {
         {group.field ? <Layers className="dir-icon dir-group-icon" size={14} aria-hidden="true" /> :
           group.id === '标签' ? <Tag className="dir-icon related-subject-icon" size={15} aria-hidden="true" /> :
             <Folder className="dir-icon related-subject-icon" size={15} aria-hidden="true" />}
-        <span className="dir-link" title={group.title}>{group.title}</span>
-        {group.field && <span className="related-field" title={group.field}>{group.field}</span>}
+        <span className="dir-link" title={group.field ? group.field + '：' + group.title : group.title}>{group.field && group.field + '：'}{group.title}</span>
         <span className="dir-group-count" aria-label={group.count + ' 个条目'}>{group.count}</span>
       </summary>
       <RelatedList tree={group.children} domain={domain} directions={directions} defaultOpen={defaultOpen} depth={depth + 1} />
@@ -202,18 +201,20 @@ function Related({ domain, page }: { domain: string; page: Body }) {
   const colors = useSubjectColors(domain);
   const query = useInfiniteQuery(neighborsQuery(domain, page.id));
   const { order, query: dims } = useAggregation(domain, page.folder_id ?? '/');
+  const orders = useAggregationOrders();
+  const groupOrderKey = JSON.stringify(orders);
   const orderKey = JSON.stringify(order);
   const related = useMemo(() => query.data?.pages.flatMap(p => p.nodes) ?? [], [query.data]);
   const relations = useMemo(() => query.data?.pages.flatMap(p => p.edges) ?? [], [query.data]);
-  useEffect(()=>{ setExpanded(new Set()); setLimits({}); },[orderKey]);
+  useEffect(()=>{ setExpanded(new Set()); setLimits({}); },[orderKey,groupOrderKey]);
   const paths = useMemo(()=>['[]', ...expanded], [expanded]);
   const requests = useMemo(()=>paths.flatMap(key=>Array.from({length:limits[key] ?? 1},(_,i)=>({key,offset:i*batch}))),[paths,limits,batch]);
   const response = useQueries({queries:requests.map(({key,offset})=>({
-    queryKey:['local-groups',domain,page.id,orderKey,key,offset,batch,dims.data?.min_group_size],
-    enabled: !dims.isPending && order.length > 0,
+    queryKey:['local-groups',domain,page.id,groupOrderKey,key,offset,batch,dims.data?.min_group_size],
+    enabled: !dims.isPending,
     queryFn: async ({signal}: {signal:AbortSignal}) => {
       const res=await fetch(base+'/'+encodeURIComponent(domain)+'/neighbor-groups',{method:'POST',signal,headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({id:page.id,fields:order,path:JSON.parse(key),limit:batch,offset,minimum:dims.data?.min_group_size ?? 1})});
+        body:JSON.stringify({id:page.id,fields:order,orders,path:JSON.parse(key),limit:batch,offset,minimum:dims.data?.min_group_size ?? 1})});
       if (!res.ok) throw new Error('分类成员查询失败');
       return await res.json() as GroupPage;
     },staleTime:60000
@@ -259,7 +260,7 @@ function Related({ domain, page }: { domain: string; page: Body }) {
       for (const e of slice.edges) allEdges.set(edgeKey(e),e);
       for (const g of slice.groups) {
         const id=JSON.stringify([...JSON.parse(key),g.value]);
-        nodes.push({id,label:g.value+' · '+g.count,kind:'group',depth,parentId:parent,count:g.count,expanded:expanded.has(id)});
+        nodes.push({id,label:(depth === 1 ? '主体：' + g.label : g.label)+' · '+g.count,kind:'group',depth,parentId:parent,count:g.count,expanded:expanded.has(id)});
         membership(parent,id);
         if(expanded.has(id)) branch(id,id,depth+1);
       }
@@ -321,7 +322,7 @@ function Related({ domain, page }: { domain: string; page: Body }) {
   const selectedNode = selected ? inlineView.nodes.find(n => n.id === selected) : undefined;
   // Draw once the first batch of neighbours is in: drawing the root alone and then adding the rest
   // runs a second layout pass that made the graph jump after the body had already settled.
-  const loaded = query.error !== null || (query.data !== undefined && !dims.isPending && (!order.length || result.pages[0] || result.error));
+  const loaded = query.error !== null || (query.data !== undefined && !dims.isPending && (result.pages[0] || result.error));
   const count = query.data?.pages[0]?.total ?? related.length;
   const autoExpand = count < useRelatedExpansionThreshold();
   const { hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } = query;
@@ -330,7 +331,7 @@ function Related({ domain, page }: { domain: string; page: Body }) {
   }, [autoExpand, hasNextPage, isFetching, isFetchNextPageError, fetchNextPage]);
   const canvas = (suffix: string) => <ExplorerCanvas categoryColors={colors} frameBeforeEntry
     key={JSON.stringify([page.id, orderKey, suffix,generation])} contextId={page.id + ':' + orderKey + ':' + suffix} view={inlineView}
-    selectedId={selected} onSelect={pick} onToggle={toggleGroup} onClear={() => select(null)} />;
+    selectedId={selected} onSelect={pick} onOpen={n => navigate(address(domain, n.id))} onToggle={toggleGroup} onClear={() => select(null)} />;
   const controls = <div className="graph-controls">
     {selectedNode?.kind === 'group' && <button onClick={() => toggleGroup(selectedNode)}>{selectedNode.expanded ? '收起分类' : '展开分类'}</button>}
     {selectedNode?.kind === 'entity' && selectedNode.id !== page.id && <Link domain={domain} to={address(domain, selectedNode.id)}>打开「{selectedNode.label}」</Link>}

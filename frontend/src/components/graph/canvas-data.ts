@@ -47,18 +47,20 @@ export function canvasData(view: Projection, positions: Map<string, Point>, cent
       }
       positions.set(node.id, position);
     }
-    const size = group ? 40 : node.kind === 'anchor' || node.kind === 'scope' ? 36 : 28;
+    const size = node.kind === 'anchor' || node.kind === 'scope' ? 36 : 28;
     const groupValue = node.label.replace(/(?:（\d+）|\s*·\s*\d+)$/, '').trim();
-    const groupColor = groupValue === '未分类' ? '#64748b' : getNodeColor(groupValue);
+    const tier = Math.min(3, Math.max(0, node.depth - 1));
+    const groupColor = /(?:^|：)未分类$/.test(groupValue) ? '#64748b' : getNodeColor(groupValue);
     const fill = group ? groupColor + '38' : colors.get(category ?? '') ?? getNodeColor(category);
     const categoryLabel = node.entity?.typeLabel ?? category;
     return {
       id: node.id, states: states[node.id],
-      data: { label: display?.showCategoryLabel && categoryLabel ? categoryLabel + '：' + node.label : node.label },
+      data: { label: display?.showCategoryLabel && categoryLabel ? categoryLabel + '：' + node.label : group ? groupValue : node.label },
       style: { ...position, labelWordWrap: true, labelMaxWidth: 180, labelMaxLines: 3,
-        size: node.style?.radius ?? size, fill: node.style?.fill ?? fill,
+        size: group ? Math.max(52 - tier * 6, String(node.count ?? 0).length * 10 + 12) : node.style?.radius ?? size,
+        ...(group ? { iconText: String(node.count ?? node.memberIds?.length ?? ''), iconFill: '#23374b', iconFontSize: 15, iconFontWeight: 600 } : {}), fill: node.style?.fill ?? fill,
         stroke: node.style?.stroke ?? (group ? groupColor : '#334155'),
-        lineWidth: node.style?.lineWidth ?? 2, lineDash: group ? [4, 3] : [],
+        lineWidth: node.style?.lineWidth ?? (group ? 1.4 : 2), lineDash: group ? [6 - tier, 3] : [],
       },
     };
   });

@@ -3,7 +3,7 @@ import { GraphWorkspace } from '../graph/graph-workspace';
 import { EntityDetail } from '../graph/entity-detail';
 import { selectionStates } from '@/lib/graph-presentation';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Crosshair, Network, X } from 'lucide-react';
 import { RelatedNodeList } from '../graph/associated-node--list';
 import { getRelatedNodes } from '@/lib/related-nodes';
@@ -11,7 +11,7 @@ import type { DisplaySettings, GraphData } from '@/types/graph';
 import { ExplorerCanvas } from '../graph/explorer-canvas';
 import { getNodeColor } from '@/lib/graph-color';
 import type { Projection, ViewNode } from '@/types/graph-view';
-import { address, subjectKey, neighborsQuery, pageQuery, Link, type NeighborNode } from './util';
+import { address, navigate, subjectKey, neighborsQuery, pageQuery, Link, type NeighborNode } from './util';
 
 export type GraphSettings = {
   highlight?: { depth: number; depthMax: number; directRelations: number; directRelationsMax: number };
@@ -34,7 +34,6 @@ export function LocalGraphExplorer({ domain, page, graph, config, groupedView, g
 }) {
   const [filter, setFilter] = useState<string[]>([]);
   const [hover, setHover] = useState<string | null>(null);
-  const client = useQueryClient();
   const busy = useRef(false);
   const active = useRef(true);
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
@@ -114,69 +113,6 @@ export function LocalGraphExplorer({ domain, page, graph, config, groupedView, g
       if (active.current) setExpanding(false);
     }
   }
-  const layers = prefs?.layers ?? config?.explore?.n ?? 1;
-  const breadth = prefs?.breadth ?? config?.explore?.m ?? 5;
-  async function expandLayers(node: ViewNode) {
-    choose(node.id, false);
-    if (node.kind === 'group') { toggleGroup(node); return; }
-    if (busy.current) return;
-    busy.current = true;
-    setExpanding(true);
-    setExpandMessage('');
-    try {
-      const batches: Batch[] = [];
-      const visited = new Set([node.id]);
-      const onCanvas = new Set(graph.records.keys());
-      const addedEdges = new Set(visibleEdges);
-      let frontier = [node.id];
-      for (let level = 0; level < layers && frontier.length; level++) {
-        const next: string[] = [];
-        for (const parent of frontier) {
-          const query = neighborsQuery(domain, parent);
-          const batch: Batch = { parent, nodes: [], edges: [] };
-          let offset = 0;
-          let traversed = 0;
-          while (traversed < breadth && onCanvas.size < capacity) {
-            const slice = await client.fetchQuery({
-              queryKey: [...query.queryKey, 'batch', offset], staleTime: query.staleTime,
-              queryFn: ({ signal }) => query.queryFn({ pageParam: offset, signal }),
-            });
-            if (!active.current) return;
-            for (const peer of slice.nodes) {
-              if (visited.has(peer.id)) continue;
-              visited.add(peer.id);
-              batch.nodes.push(peer);
-              onCanvas.add(peer.id);
-              next.push(peer.id);
-              traversed++;
-              if (traversed === breadth || onCanvas.size >= capacity) break;
-            }
-            for (const e of slice.edges) {
-              const key = edgeKey(e);
-              if (onCanvas.has(e.source) && onCanvas.has(e.target) && !addedEdges.has(key)) {
-                addedEdges.add(key);
-                batch.edges.push(e);
-              }
-            }
-            offset += slice.nodes.length;
-            if (!slice.more || !slice.nodes.length) break;
-          }
-          if (batch.nodes.length || batch.edges.length) batches.push(batch);
-          if (onCanvas.size >= capacity) break;
-        }
-        frontier = next;
-        if (onCanvas.size >= capacity) break;
-      }
-      if (batches.length) setExtra(prev => [...prev, ...batches]);
-      if (onCanvas.size >= capacity) setExpandMessage('已达到探索节点上限');
-      else if (onCanvas.size === graph.records.size) setExpandMessage('此范围内的关联已经显示');
-    } catch (error) {
-      if (active.current) setExpandMessage(error instanceof Error ? error.message : '图谱展开失败');
-    } finally {
-      busy.current = false;
-      if (active.current) setExpanding(false);
-    }
-  }
   function category(n: ViewNode) {
     const body = graph.records.get(n.id);
     return body ? subjectTitle(body) : '聚合分类';
@@ -201,18 +137,15 @@ export function LocalGraphExplorer({ domain, page, graph, config, groupedView, g
         <button onClick={()=>toggleGroup(selected)}>{selected.expanded ? '收起分类':'展开分类'}</button>
         {selected.expanded && moreGroups && <button onClick={moreGroups.load}>{moreGroups.label}</button>}
       </> : <>
-        <button disabled={!target || expanding || graph.records.size >= capacity} onClick={()=>target && void expandLayers(target)}>
-          {expanding ? '正在探索…' : '探索 '+layers+' 跳'}</button>
-        <small>每个实体最多 {breadth} 个邻居</small>
         <button disabled={!targetRecord || expanding || neighbors.isFetching || !(pending || neighbors.hasNextPage) || graph.records.size >= capacity}
-          onClick={()=>void explore()}>更多直接关联</button>
+          onClick={()=>void explore()}>{expanding ? '正在加载…' : '更多直接关联'}</button>
         {targetRecord && <small>已载入 {new Set(graph.view.edges.flatMap(e=>e.source===targetRecord.id?[e.target]:e.target===targetRecord.id?[e.source]:[])).size} / {neighbors.data?.pages[0]?.total ?? '…'}</small>}
         {record && record.id!==page.id && <Link domain={domain} to={address(domain,record.id)}>打开知识页 ↗</Link>}
       </>}
       {expandMessage && <small role="status">{expandMessage}</small>}
     </div>
     <GraphWorkspace canvas={<ExplorerCanvas categoryColors={colors} frameBeforeEntry view={view} contextId={page.id}
-        display={config?.display} elementStates={elementStates} trackSelection={tracking} selectedId={selected?.id ?? null} onHover={setHover} onSelect={n => choose(n.id)} onClear={() => choose(null)} onToggle={toggleGroup} onExplore={n => void expandLayers(n)} />}
+        display={config?.display} elementStates={elementStates} trackSelection={tracking} selectedId={selected?.id ?? null} onHover={setHover} onSelect={n => choose(n.id)} onClear={() => choose(null)} onToggle={toggleGroup} onOpen={n => { close(); navigate(address(domain, n.id)); }} />}
       legend={<ul className="local-graph-legend" aria-label="主体图例">{[...colorsByName].map(([label, color]) =>
           <li key={label}><span className="local-graph-dot" style={{ backgroundColor: color }} />{label}</li>)}</ul>}
       detail={<>
