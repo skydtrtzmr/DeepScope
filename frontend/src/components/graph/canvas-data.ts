@@ -17,7 +17,7 @@ function groupBy<T>(items: T[], key: (item: T) => string | undefined) {
 
 export function canvasData(view: Projection, positions: Map<string, Point>, center: Point,
   colors: Map<string, string>, states: Record<string, string[]>, layout: 'force' | 'hierarchy',
-  display?: Partial<DisplaySettings>, bounds?: { left: number; right: number; top: number; bottom: number }): GraphData {
+  display?: Partial<DisplaySettings>, bounds?: { left: number; right: number; top: number; bottom: number }, dark = false): GraphData {
   const siblings = groupBy(view.nodes, node => node.parentId);
   const angles = new Map<string, number>();
   for (const family of siblings.values()) {
@@ -56,9 +56,9 @@ export function canvasData(view: Projection, positions: Map<string, Point>, cent
     return {
       id: node.id, states: states[node.id],
       data: { label: display?.showCategoryLabel && categoryLabel ? categoryLabel + '：' + node.label : group ? groupValue : node.label },
-      style: { ...position, labelWordWrap: true, labelMaxWidth: 180, labelMaxLines: 3,
+      style: { ...position, labelFontWeight: node.subjectGroup ? 700 : 400, labelWordWrap: true, labelMaxWidth: 180, labelMaxLines: 3,
         size: group ? Math.max(52 - tier * 6, String(node.count ?? 0).length * 10 + 12) : node.style?.radius ?? size,
-        ...(group ? { iconText: String(node.count ?? node.memberIds?.length ?? ''), iconFill: '#23374b', iconFontSize: 15, iconFontWeight: 600 } : {}), fill: node.style?.fill ?? fill,
+        ...(group ? { iconText: String(node.count ?? node.memberIds?.length ?? ''), iconFill: dark ? '#eef4fb' : '#23374b', iconFontSize: 15, iconFontWeight: 600 } : {}), fill: node.style?.fill ?? fill,
         stroke: node.style?.stroke ?? (group ? groupColor : '#334155'),
         lineWidth: node.style?.lineWidth ?? (group ? 1.4 : 2), lineDash: group ? [6 - tier, 3] : [],
       },
@@ -79,8 +79,8 @@ export function canvasData(view: Projection, positions: Map<string, Point>, cent
       style: {
         curveOffset: (offset ?? 0) * (edge.source < edge.target ? 1 : -1),
         labelText: display?.showEdgeLabels === false ? '' : edge.label ?? '',
-        labelBackground: true, labelBackgroundFill: '#ffffff', labelPadding: [2, 4], labelFontSize: 12,
-        stroke: edge.style?.stroke ?? (membership ? '#a5b4fc' : '#64748b'), lineWidth: edge.style?.lineWidth ?? 1,
+        labelBackground: true, labelFill: dark ? '#e6edf5' : undefined, labelBackgroundFill: dark ? '#172230' : '#ffffff', labelPadding: [2, 4], labelFontSize: 12,
+        stroke: edge.style?.stroke ?? (membership ? '#91a7b9' : '#64748b'), lineWidth: edge.style?.lineWidth ?? 1,
         lineDash: membership ? [5, 4] : [], endArrow: display?.showEdgeArrows !== false && !membership,
       },
     };

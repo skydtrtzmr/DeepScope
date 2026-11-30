@@ -102,7 +102,7 @@ export function RelatedNodeList({ relatedNodes, selectedNodeId, highlightedNodeI
   const virtualizer = useVirtualizer({
     count: sortedNodes.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => 72,
+    estimateSize: () => 54,
     overscan: 5,
   });
 
@@ -123,7 +123,7 @@ export function RelatedNodeList({ relatedNodes, selectedNodeId, highlightedNodeI
   if (!selectedNodeId) {
     return (
       <div className="flex items-center justify-center h-full text-muted-foreground text-sm">
-        点击图谱中的节点查看关联节点
+        点击图谱中的节点查看关联实体
       </div>
     );
   }
@@ -133,7 +133,7 @@ export function RelatedNodeList({ relatedNodes, selectedNodeId, highlightedNodeI
   return (
     <div className="flex flex-col h-full">
       <div className="flex items-center justify-between px-4 py-2 border-b bg-muted/30">
-        <h3 className="font-semibold text-sm">关联节点 <span className="font-normal text-muted-foreground ml-4">数量：{filteredNodes.length}</span></h3>
+        <h3 className="font-semibold text-sm">关联实体 <span className="font-normal text-muted-foreground ml-4">数量：{filteredNodes.length}</span></h3>
         <div className="flex items-center gap-1.5">
           {/* 类别过滤 */}
           {categoryOptions.length > 1 && (
@@ -243,7 +243,7 @@ export function RelatedNodeList({ relatedNodes, selectedNodeId, highlightedNodeI
 
       {sortedNodes.length === 0 ? (
         <div className="flex items-center justify-center h-full text-muted-foreground text-sm">
-          {relatedNodes.length ? '没有符合筛选条件的关联节点' : '当前节点没有关联节点'}
+          {relatedNodes.length ? '没有符合筛选条件的关联实体' : '当前节点没有关联实体'}
         </div>
       ) : (
         <div ref={parentRef} className="flex-1 overflow-auto">
@@ -273,7 +273,7 @@ export function RelatedNodeList({ relatedNodes, selectedNodeId, highlightedNodeI
               >
                 <button type="button"
                   className={cn(
-                    'block text-left w-[calc(100%-1rem)] p-3 mx-2 my-1 rounded-lg border cursor-pointer transition-all',
+                    'block text-left w-[calc(100%-1rem)] px-2 py-1 mx-2 my-1 rounded-md border cursor-pointer transition-all',
                     'hover:bg-accent hover:border-primary/30',
                     isHighlighted && 'bg-accent border-primary/50'
                   )}

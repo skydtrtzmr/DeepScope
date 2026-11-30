@@ -25,7 +25,7 @@ export type SearchResponse = { results: SearchHit[]; total: number };
 export type DimensionsResponse = { scope: string; chain: string[]; min_group_size?: number; fields: { field: string; values: { value: string; count: number }[] }[] };
 export type ScopeGraphResponse = {
   count: number;
-  subgraph: { nodes: { id: string; title: string; folder_id?: string; classification?: { folder: string; field: string; value: string; count: number } }[]; represented?: number; edges: { source: string; target: string }[]; truncated: boolean };
+  subgraph: { nodes: { id: string; title: string; folder_id?: string; classification?: { subject?: boolean; folder: string; field: string; value: string; count: number } }[]; represented?: number; edges: { source: string; target: string; count?: number }[]; truncated: boolean };
 };
 export type DimensionValueResponse = ScopeGraphResponse & {
   field: string;

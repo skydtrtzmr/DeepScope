@@ -1,12 +1,12 @@
 import { useGraphPreferences } from './graph-preferences';
 import { pageNode, edgeKey, entityGraph, type Batch } from './graph-data';
-import { ArrowLeft, ArrowRight, ChevronRight, FileText, Folder, Layers, List, Network, Tag } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpen, ChevronRight, Globe, FileText, Folder, Layers, List, Moon, Network, Sun, Tag } from 'lucide-react';
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, createElement, type ReactNode } from 'react';
 import { keepPreviousData, useInfiniteQuery, useQueries, useQuery, type UseQueryResult } from '@tanstack/react-query';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { Root, Parent, PhrasingContent } from 'mdast';
-import { ExplorerCanvas } from '../graph/explorer-canvas';
+import { ExplorerCanvas, GraphDarkMode } from '../graph/explorer-canvas';
 import type { Projection, ViewNode } from '@/types/graph-view';
 import {
   address, base, fresh, isFolderPath, Link, navigate, neighborsQuery, pageQuery,
@@ -260,7 +260,7 @@ function Related({ domain, page }: { domain: string; page: Body }) {
       for (const e of slice.edges) allEdges.set(edgeKey(e),e);
       for (const g of slice.groups) {
         const id=JSON.stringify([...JSON.parse(key),g.value]);
-        nodes.push({id,label:(depth === 1 ? '主体：' + g.label : g.label)+' · '+g.count,kind:'group',depth,parentId:parent,count:g.count,expanded:expanded.has(id)});
+        nodes.push({id,subjectGroup:depth === 1,label:g.label+' · '+g.count,kind:'group',depth,parentId:parent,count:g.count,expanded:expanded.has(id)});
         membership(parent,id);
         if(expanded.has(id)) branch(id,id,depth+1);
       }
@@ -485,7 +485,7 @@ function NoteProperties({ frontmatter, displayFields, domain, link, onSearchTag 
   );
 }
 
-function Reader({ domain, header, onOpenSearch }: { domain: string; header: ReactNode; onOpenSearch: (query?: string) => void }) {
+function Reader({ domain, domainName, header, onOpenSearch, globalOpen, onCloseGlobal }: { domain: string; domainName: string; header: ReactNode; globalOpen: boolean; onCloseGlobal: () => void; onOpenSearch: (query?: string) => void }) {
   const location = useLocation();
   // 维度值页：?dimension=字段&value=值&scope=目录，主栏渲染维度视图，左侧目录树保留
   const dimensionView = !!(location.dimension && location.value);
@@ -521,10 +521,11 @@ function Reader({ domain, header, onOpenSearch }: { domain: string; header: Reac
     const { entries, ids } = buildToc(source);
     return { source, entries, ids };
   }, [page, folder]);
-  const isEntity = !!page && page.type !== 'folder';
+  const isEntity = !!page && page.type !== 'folder' && page.type !== 'tag';
   const hasRight = !dimensionView && !folder;
   return <>
     <header>{header}<AggregationPanel domain={domain} folder={activeFolder ?? '/'} /></header>
+    {globalOpen && !(folder && id === '/') && <FolderScopeGraph domain={domain} folderId="/" global expandedOnly onDismiss={onCloseGlobal} />}
     <div className="knowledge-layout" data-has-right={hasRight}>
     <aside className="sidebar left" aria-label="知识目录">
       <SearchButton onOpen={onOpenSearch} />
@@ -535,12 +536,12 @@ function Reader({ domain, header, onOpenSearch }: { domain: string; header: Reac
       {dimensionView ? (
         <DimensionValue domain={domain} field={location.dimension!} value={location.value!} scope={dimensionScope} path={location.path} matchFirstAny={location.matchFirstAny} />
       ) : body.error ? <p role="alert">{body.error.message}</p> : !page ? <p>正在读取知识页…</p> : <>
-        <h1 className="page-title">{page.title}</h1>
+        <h1 className="page-title">{folder && id === '/' ? domainName : page.title}</h1>
         <NoteProperties frontmatter={page.frontmatter} displayFields={page.display_fields ?? undefined} domain={domain} link={link} onSearchTag={tag => onOpenSearch('#' + tag)} />
         <article>
           <Article source={prepared.source} domain={domain} link={link} ids={prepared.ids} />
         </article>
-        {folder && <><FolderScopeGraph domain={domain} folderId={id} /><FolderListing domain={domain} folderId={id} /></>}
+        {folder && <><FolderScopeGraph domain={domain} folderId={id} global={id === '/'} externalOpen={id === '/' && globalOpen} onDismiss={onCloseGlobal} /><FolderListing domain={domain} folderId={id} /></>}
       </>}
     </main>
     {hasRight && (
@@ -553,10 +554,17 @@ function Reader({ domain, header, onOpenSearch }: { domain: string; header: Reac
 
 export function SnapshotReader() {
   const location = useLocation();
+  const [globalLocation, setGlobalLocation] = useState<string | null>(null);
+  const [reading, setReading] = useState(() => localStorage.getItem('knowledge-reading-mode') === 'true');
+  const [dark, setDark] = useState(() => localStorage.getItem('knowledge-dark-mode') === 'true');
+  useEffect(() => { localStorage.setItem('knowledge-reading-mode', String(reading)); }, [reading]);
+  useEffect(() => { localStorage.setItem('knowledge-dark-mode', String(dark)); }, [dark]);
+  useEffect(() => { setGlobalLocation(null); }, [location.key]);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const domains = useQuery({ queryKey: ['snapshot-domains'], staleTime: fresh, queryFn: ({ signal }) => read<string[]>(base, signal) });
-  const domain = location.knowledge || domains.data?.[0];
+  const domains = useQuery({ queryKey: ['snapshot-domains'], staleTime: fresh, queryFn: ({ signal }) => read<{ id: string; name: string }[]>(base + '?include_names=true', signal) });
+  const domain = location.knowledge || domains.data?.[0]?.id;
+  const domainName = domains.data?.find(entry => entry.id === domain)?.name ?? domain;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -578,13 +586,17 @@ export function SnapshotReader() {
         <button type="button" aria-label="返回" title="返回" disabled={!location.canGoBack} onClick={() => stepHistory(-1)}><ArrowLeft size={17} aria-hidden="true" /></button>
         <button type="button" aria-label="前进" title="前进" disabled={!location.canGoForward} onClick={() => stepHistory(1)}><ArrowRight size={17} aria-hidden="true" /></button>
       </nav>
-      <strong>DeepScope 知识库</strong>
-      <select aria-label="业务域" value={domain || ''} onChange={e => navigate(address(e.target.value, '/', true))}>{domains.data?.map(d => <option key={d}>{d}</option>)}</select>
-      <a href="?aggregation=live">业务数据图谱</a>
+      {domain ? <Link className="domain-home-link" domain={domain} to={address(domain, '/', true)}><strong>{domainName}</strong></Link> : <strong>DeepScope 知识库</strong>}
+      <select aria-label="业务域" value={domain || ''} onChange={e => navigate(address(e.target.value, '/', true))}>{domains.data?.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
+      <div className="knowledge-view-tools">
+        <button type="button" disabled={!domain || !!domains.error} aria-label="查看全局图谱" title="查看全局图谱" aria-haspopup="dialog" onClick={() => setGlobalLocation(location.key)}><Globe size={19} /></button>
+        <button type="button" aria-label="阅读模式" title={reading ? '退出阅读模式' : '阅读模式'} aria-pressed={reading} onClick={() => setReading(value => !value)}><BookOpen size={19} /></button>
+        <button type="button" aria-label="夜间模式" title={dark ? '切换到日间模式' : '切换到夜间模式'} aria-pressed={dark} onClick={() => setDark(value => !value)}>{dark ? <Sun size={19} /> : <Moon size={19} />}</button>
+      </div>
   </>;
-  return <div className="knowledge-reader">
-    {domain && !domains.error ? <AggregationPreferences key={domain} domain={domain}><Reader domain={domain} header={header} onOpenSearch={openSearch} /></AggregationPreferences> :
+  return <GraphDarkMode.Provider value={dark}><div className={dark ? "knowledge-reader dark" : "knowledge-reader"} data-reading={reading}>
+    {domain && !domains.error ? <AggregationPreferences key={domain} domain={domain}><Reader domain={domain} domainName={domainName || domain} header={header} onOpenSearch={openSearch} globalOpen={globalLocation === location.key} onCloseGlobal={() => setGlobalLocation(null)} /></AggregationPreferences> :
       <><header>{header}</header>{domains.error ? <p role="alert">{domains.error.message}</p> : <p>{domains.isLoading ? '正在读取业务域…' : '暂无已构建的知识库。'}</p>}</>}
     {searchOpen && domain && <SearchOverlay domain={domain} initialQuery={searchQuery} onClose={() => setSearchOpen(false)} />}
-  </div>;
+  </div></GraphDarkMode.Provider>;
 }

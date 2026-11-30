@@ -6,7 +6,7 @@ import { isPaletteColor, getNodeColor } from '@/lib/graph-color';
 import type { GraphNode } from '@/types/graph';
 
 export function EntityDetail({ node, color, directNeighborCount }: {
-  node: GraphNode; color?: string; directNeighborCount: number;
+  node: GraphNode; color?: string; directNeighborCount: number | string;
 }) {
   const [showDebug, setShowDebug] = useState(false);
   // 计算实际渲染颜色

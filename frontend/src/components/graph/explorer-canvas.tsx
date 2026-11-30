@@ -1,7 +1,7 @@
 import { canvasData } from './canvas-data';
 import { getRelatedNodes } from '@/lib/related-nodes';
 import { selectionStates } from '@/lib/graph-presentation';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Graph } from '@antv/g6';
 import { SINGLE_NODE_FORCE_DRAG } from '@/lib/single-node-force-drag';
 import { buildCategoryColorMap } from '@/lib/graph-color';
@@ -10,7 +10,9 @@ import type { DisplaySettings } from '@/types/graph';
 
 function highlightStates(view: Projection, selectedId: string | null) {
   const selection = selectedId && view.nodes.some(n => n.id === selectedId) ? selectedId : null;
-  const range = selection ? getRelatedNodes(view, selection, Infinity, 1) : null;
+  const isGroup = view.nodes.find(n => n.id === selection)?.kind === 'group';
+  const edges = view.edges.filter(e => isGroup ? e.kind === 'membership' && e.source === selection : e.kind === 'relation');
+  const range = selection ? getRelatedNodes({ nodes: view.nodes, edges }, selection, Infinity, 1) : null;
   return selectionStates(view, selection, null, range?.visibleData ?? null, range?.treeEdgeIds, []);
 }
 
@@ -41,8 +43,11 @@ const forceLayout = {
   alphaMin: 0.002, alphaDecay: 0.05, velocityDecay: 0.5,
 };
 
+export const GraphDarkMode = createContext(false);
+
 export function ExplorerCanvas({ view, contextId, selectedId, onClear, onSelect, onToggle, onOpen, onExplore, onHover,
   categoryColors, frameBeforeEntry = false, elementStates, trackSelection = false, wheelZoom = true, controls, layout = 'force', display }: CanvasProps) {
+  const dark = useContext(GraphDarkMode);
   const container = useRef<HTMLDivElement>(null);
   const graph = useRef<Graph | null>(null);
   const states = useMemo(() => elementStates ?? highlightStates(view, selectedId), [elementStates, view, selectedId]);
@@ -60,8 +65,8 @@ export function ExplorerCanvas({ view, contextId, selectedId, onClear, onSelect,
     const instance = new Graph({ container: container.current, autoResize: true, padding: frameBeforeEntry ? 20 : 0, animation: { duration: 250 },
       behaviors: ['drag-canvas', ...(wheelZoom ? ['zoom-canvas'] : []), layout === 'force' ? { type: SINGLE_NODE_FORCE_DRAG, fixed: false } : 'drag-element'],
       layout: layout === 'hierarchy' ? { type: 'antv-dagre', rankdir: 'LR', ranksep: 140, nodesep: 40 } : { ...forceLayout, preLayout: frameBeforeEntry, animation: true },
-      node: { type: 'circle', style: { opacity: 1, halo: false, labelText: d => String(d.data?.label ?? ''), labelPlacement: 'bottom', labelFill: '#0f172a', labelFontSize: 11, labelBackground: true, labelBackgroundFill: '#ffffff', labelBackgroundOpacity: 0.6, labelPadding: [2, 6], shadowColor: 'rgba(0,0,0,0.08)', shadowBlur: 4, cursor: 'grab' }, state: { selected: { halo: true, haloStroke: '#52627e', haloLineWidth: 8, haloStrokeOpacity: .2 }, highlighted: { halo: true, haloLineWidth: 7, haloStroke: '#6366f1', haloStrokeOpacity: .15 }, related: { stroke: '#52627e', lineWidth: 2 }, muted: { opacity: 0.65 } } },
-      edge: { type: d => String(d.type ?? 'line'), style: { opacity: 1, lineWidth: 1 }, state: { related: { stroke: '#4f46e5', lineWidth: 3, labelFill: '#312e81' }, muted: { opacity: 0.55 } } },
+      node: { type: 'circle', style: { opacity: 1, halo: false, labelText: d => String(d.data?.label ?? ''), labelPlacement: 'bottom', labelFill: dark ? '#e6edf5' : '#0f172a', labelFontSize: 11, labelBackground: true, labelBackgroundFill: dark ? '#172230' : '#ffffff', labelBackgroundOpacity: 0.6, labelPadding: [2, 6], shadowColor: 'rgba(0,0,0,0.08)', shadowBlur: 4, cursor: 'grab' }, state: { selected: { stroke: dark ? '#b9d9ed' : '#396782', lineWidth: 1.8, halo: true, haloStroke: '#789cb4', haloLineWidth: 5, haloStrokeOpacity: .22 }, highlighted: { halo: true, haloLineWidth: 7, haloStroke: '#6366f1', haloStrokeOpacity: .15 }, related: { stroke: '#52627e', lineWidth: 2 }, muted: { opacity: 0.65 } } },
+      edge: { type: d => String(d.type ?? 'line'), style: { opacity: 1, lineWidth: 1 }, state: { related: { stroke: dark ? '#96bad1' : '#62859c', lineWidth: 1.6, labelFill: '#312e81' }, muted: { opacity: 0.55 } } },
     });
     instance.once('afterdraw', () => {
       if (!frameBeforeEntry && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -118,7 +123,7 @@ export function ExplorerCanvas({ view, contextId, selectedId, onClear, onSelect,
       else if (node && ['both', 'dblclick'].includes(current.current.trigger)) current.current.onExplore?.(node);
     });
     return () => { cancelClick(); graph.current = null; ready.current = false; drawnView.current = null; lastContext.current = ''; instance.destroy(); };
-  }, [layout, frameBeforeEntry, wheelZoom]);
+  }, [layout, frameBeforeEntry, wheelZoom, dark]);
   useEffect(() => {
     const instance = graph.current;
     if (!instance) return;
@@ -144,7 +149,7 @@ export function ExplorerCanvas({ view, contextId, selectedId, onClear, onSelect,
       const [left, top] = incremental ? instance.getCanvasByViewport([mx, my]) : [0, 0];
       const [right, bottom] = incremental ? instance.getCanvasByViewport([host.clientWidth - mx, host.clientHeight - my]) : [0, 0];
       instance.setData(canvasData(view, positions, center, colors, statesAtRender, layout, display,
-        incremental ? { left, right, top, bottom } : undefined));
+        incremental ? { left, right, top, bottom } : undefined, dark));
       // G6 render starts entry/exit animation and force layout together. Do not await
       // its completion here: the next interaction must be free to interrupt the layout.
       instance.once('afterdraw', () => {
@@ -197,7 +202,7 @@ export function ExplorerCanvas({ view, contextId, selectedId, onClear, onSelect,
       if (!cancelled) setError('');
     }).catch(e => { if (!cancelled) setError(e instanceof Error ? e.message : '画布渲染失败'); });
     return () => { cancelled = true; };
-  }, [view, contextId, frameBeforeEntry, colors, layout, display]);
+  }, [view, contextId, frameBeforeEntry, colors, layout, display, dark]);
   useEffect(() => {
     const instance = graph.current;
     if (instance && !dragging.current && drawnView.current === current.current.view) {
@@ -210,7 +215,7 @@ export function ExplorerCanvas({ view, contextId, selectedId, onClear, onSelect,
       void instance.focusElement(selectedId, { duration: 200 });
     }
   }, [selectedId, trackSelection]);
-  return <><div ref={container} onContextMenu={onExplore && ['both', 'rightclick'].includes(trigger) ? e => e.preventDefault() : undefined} style={frameBeforeEntry ? { visibility: 'hidden' } : undefined} className="w-full h-full" />{controls && <div style={{ position: 'absolute', top: 8, right: 8, display: 'flex', gap: 4, background: 'white', border: '1px solid #e0e8f2', borderRadius: 4, padding: 4 }}>
+  return <><div ref={container} onContextMenu={onExplore && ['both', 'rightclick'].includes(trigger) ? e => e.preventDefault() : undefined} style={frameBeforeEntry ? { visibility: 'hidden' } : undefined} className="w-full h-full" />{controls && <div style={{ position: 'absolute', top: 8, right: 8, display: 'flex', gap: 4, background: dark ? '#1d2937' : 'white', border: dark ? '1px solid #394b61' : '1px solid #e0e8f2', borderRadius: 4, padding: 4 }}>
     <button aria-label="放大图谱" style={{ padding: '4px 8px' }} onClick={() => { if (graph.current) void graph.current.zoomTo(graph.current.getZoom() * 1.2); }}>＋</button>
     <button aria-label="缩小图谱" style={{ padding: '4px 8px' }} onClick={() => { if (graph.current) void graph.current.zoomTo(graph.current.getZoom() / 1.2); }}>−</button>
     <button style={{ padding: '4px 8px' }} onClick={() => { if (graph.current) void graph.current.fitView(); }}>适应画布</button>
