@@ -10,6 +10,8 @@
 .local-graph-toolbar{font-size:13px;color:var(--knowledge-link,#516576)}
 .local-graph-toolbar>span{margin-right:auto}
 .local-graph-toolbar label{display:flex;gap:6px;align-items:center;cursor:pointer}
+.local-graph-toolbar select{min-height:32px;padding:3px 6px;border:1px solid var(--knowledge-border,#c7d2df);border-radius:5px;background:var(--knowledge-surface,#fff);color:var(--knowledge-text,#233e54);cursor:pointer}
+.local-graph-toolbar select:disabled{opacity:.55;cursor:default}
 .local-graph-heading button:hover,.local-graph-toolbar button:hover,.local-graph-info button:hover,.local-graph-more:hover{background:var(--knowledge-raised,#edf4fa)}
 .local-graph-inspector{display:flex;flex-direction:column;min-width:0;min-height:0;border-left:1px solid var(--knowledge-border,#d9e1e8)}
 .local-graph-info,.local-graph-list{padding:16px;overflow:auto;min-height:0}

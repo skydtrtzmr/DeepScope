@@ -22,14 +22,18 @@ export type GraphSettings = {
   maxTotalNodes?: number;
 };
 
+export type LocalGraphHierarchy = 'compact' | 'full';
+
 function Dot({ node, colors }: { node: ViewNode; colors: Map<string, string> }) {
   return <span aria-hidden="true" className="local-graph-dot" style={{ backgroundColor: node.kind === 'group' ? '#818cf8' : colors.get(node.entity?.type ?? '') ?? getNodeColor(node.entity?.type) }} />;
 }
 
-export function LocalGraphExplorer({ domain, page, graph, config, groupedView, grouped, setGrouped, selection, select, setExtra, toggleGroup, moreGroups, reset, prefs, close, colors }: {
+export function LocalGraphExplorer({ domain, page, graph, config, groupedView, grouped, setGrouped, selection, select, setExtra, toggleGroup, moreGroups, reset, prefs, close, colors, hierarchy, changeHierarchy, groupingPending, groupingError }: {
   colors: Map<string, string>; domain: string; page: NeighborNode; graph: ReturnType<typeof entityGraph>; config?: GraphSettings; groupedView: Projection;
   reset: () => void; prefs?: {depth:number;neighbors:number;layers:number;breadth:number;batch:number;tracking:boolean};
   moreGroups?: { label: string; load: () => void };
+  hierarchy: LocalGraphHierarchy; changeHierarchy: (value: LocalGraphHierarchy) => void;
+  groupingPending: boolean; groupingError?: string;
   grouped: boolean; setGrouped: (value: boolean) => void; selection: string | null; select: (id: string | null) => void;
   setExtra: React.Dispatch<React.SetStateAction<Batch[]>>; toggleGroup: (node: ViewNode) => void; close: () => void;
 }) {
@@ -54,6 +58,7 @@ export function LocalGraphExplorer({ domain, page, graph, config, groupedView, g
   const capacity = config?.maxTotalNodes === 0 ? Infinity : config?.maxTotalNodes ?? 100;
   const batchSize = prefs?.batch ?? config?.batchLoad?.pageSize ?? 5;
   const view = grouped ? groupedView : graph.view;
+  const previousSelection = [...history].reverse().find(id => id !== selection && view.nodes.some(n => n.id === id));
   const selected = view.nodes.find(n => n.id === selection);
   const target = selected ?? view.nodes.find(n=>n.id===page.id);
   const record = selected && graph.records.get(selected.id);
@@ -126,31 +131,47 @@ export function LocalGraphExplorer({ domain, page, graph, config, groupedView, g
       <button className="local-graph-close" aria-label="关闭图谱" onClick={close}><X size={18} /></button>
     </div>
     <div className="local-graph-toolbar">
-      <span>{view.nodes.length} 个节点，{view.edges.length} 条连线</span>
-      {groupedView.nodes.some(n => n.kind === 'group') && <label><input type="checkbox" checked={grouped} onChange={e => { const next = e.target.checked ? groupedView : graph.view;
+      <span role="status">{groupingPending ? '正在加载分类…' : groupingError || `${view.nodes.length} 个节点，${view.edges.length} 条连线`}</span>
+      <label><input type="checkbox" checked={grouped} disabled={!!groupingError} onChange={e => { const next = e.target.checked ? groupedView : graph.view;
         setGrouped(e.target.checked);
-        if (selection && !next.nodes.some(n => n.id === selection)) select(page.id); }} />按维度聚合</label>}
+        if (selection && !next.nodes.some(n => n.id === selection)) select(page.id); }} />按维度聚合</label>
+      <label>聚合层级
+        <select value={hierarchy} disabled={!grouped} onChange={e => {
+          changeHierarchy(e.target.value === 'full' ? 'full' : 'compact');
+          setHover(null);
+          setExpandMessage('');
+        }}>
+          <option value="compact">精简层级</option>
+          <option value="full">完整层级</option>
+        </select>
+      </label>
       <button onClick={reset}>重置图谱</button>
-      <button disabled={!history.length} onClick={() => { select(history[history.length - 1]); setHistory(prev => prev.slice(0, -1)); setHover(null); }}>上一节点</button>
+      <button disabled={groupingPending || !previousSelection} onClick={() => {
+        if (!previousSelection) return;
+        select(previousSelection);
+        setHistory(prev => prev.slice(0, prev.lastIndexOf(previousSelection)));
+        setHover(null);
+      }}>上一节点</button>
       <button onClick={() => choose(page.id, false)}><Crosshair size={15} />选中中心节点</button>
     </div>
-    <GraphWorkspace actions={<div className="local-graph-actions">
+    <GraphWorkspace actions={!groupingPending && <div className="local-graph-actions">
 
       {selected?.kind === 'group' ? <>
         <button onClick={()=>toggleGroup(selected)}>{selected.expanded ? '收起分类':'展开分类'}</button>
         {selected.expanded && moreGroups && <button onClick={moreGroups.load}>{moreGroups.label}</button>}
       </> : <>
+        {grouped && target?.id === page.id && moreGroups && <button onClick={moreGroups.load}>{moreGroups.label}</button>}
         <button disabled={!targetRecord || expanding || neighbors.isFetching || !(pending || neighbors.hasNextPage) || graph.records.size >= capacity}
           onClick={()=>void explore()}>{expanding ? '正在加载…' : '探索更多'}</button>
         {targetRecord && <small>已载入 {new Set(graph.view.edges.flatMap(e=>e.source===targetRecord.id?[e.target]:e.target===targetRecord.id?[e.source]:[])).size} / {neighbors.data?.pages[0]?.total ?? '…'}</small>}
         {record && record.id!==page.id && <Link domain={domain} to={address(domain,record.id)}>打开详情</Link>}
       </>}
       {expandMessage && <small role="status">{expandMessage}</small>}
-    </div>} canvas={<ExplorerCanvas categoryColors={colors} frameBeforeEntry controls view={view} contextId={page.id}
+    </div>} canvas={!groupingPending && <ExplorerCanvas categoryColors={colors} frameBeforeEntry controls view={view} contextId={page.id}
         display={config?.display} elementStates={elementStates} trackSelection={tracking} selectedId={selected?.id ?? null} onHover={setHover} onSelect={n => choose(n.id)} onClear={() => choose(null)} onToggle={toggleGroup} onOpen={n => { close(); navigate(address(domain, n.id)); }} />}
       legend={<ul className="local-graph-legend" aria-label="主体图例">{[...colorsByName].map(([label, color]) =>
           <li key={label}><span className="local-graph-dot" style={{ backgroundColor: color }} />{label}</li>)}</ul>}
-      detail={<>
+      detail={!groupingPending && <>
           {selected ? <>
             {record ? <EntityDetail key={record.id} node={{ id: record.id, label: selected.label, category: category(selected), data: fm }}
               color={colors.get(subjectKey(record))} directNeighborCount={neighbors.data?.pages[0]?.total ?? '…'} />
@@ -162,11 +183,11 @@ export function LocalGraphExplorer({ domain, page, graph, config, groupedView, g
 
           </> : <p>选择节点，查看属性和关联范围。</p>}
         </>}
-      related={selected?.kind === 'group' ? <GraphMembers view={view} node={selected} select={id => choose(id, false)} /> : <>
+      related={!groupingPending && (selected?.kind === 'group' ? <GraphMembers view={view} node={selected} select={id => choose(id, false)} /> : <>
           <RelatedNodeList relatedNodes={relatedNodes} selectedNodeId={selected?.id ?? null} highlightedNodeId={hover}
             selectNode={id => { if (!view.nodes.some(n => n.id === id)) setGrouped(false); choose(id, false); }} highlightNode={setHover} categoryFilter={filter} setCategoryFilter={setFilter}
             categoryOptions={categories} categoryColorMap={colorsByName} />
           {neighbors.error && record && <p role="alert">{neighbors.error.message} <button onClick={() => void neighbors.refetch()}>重试</button></p>}
-        </>} />
+        </>)} />
   </>;
 }

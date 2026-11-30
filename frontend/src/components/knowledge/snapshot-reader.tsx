@@ -13,7 +13,7 @@ import {
   read, resolvePageId, restoreScroll, stepHistory, useLocation, type Body, type NeighborPage,
 } from './util';
 import { AggregationPanel, AggregationPreferences, useAggregation, useAggregationOrders, useSubjectColors, useRelatedExpansionThreshold } from './aggregation-preferences';
-import { LocalGraphExplorer, type GraphSettings } from './local-graph-explorer';
+import { LocalGraphExplorer, type GraphSettings, type LocalGraphHierarchy } from './local-graph-explorer';
 import { DirectoryTree } from './directory-tree';
 import { FolderListing } from './folder-listing';
 import { relatedDirectory, type RelatedDirectory } from './related-page-tree';
@@ -151,7 +151,7 @@ const Article = memo(function Article({ source, domain, link, ids }: { source: s
 
 // Local graph, top of the right sidebar (Quartz graph widget).
 // Neighbours are aggregated (not filtered): grouped into one node per value of the
-type GroupPage = NeighborPage & { groups: {value:string;label:string;count:number}[] };
+type GroupPage = NeighborPage & { groups: {value:string;label:string;count:number;path?:string[]}[] };
 const groupResults = (queries: UseQueryResult<GroupPage>[]) => ({ pages: queries.map(q => q.data), error: queries.find(q=>q.error)?.error?.message });
 
 function RelatedList({ tree, domain, directions, defaultOpen, depth = 0 }: {
@@ -188,6 +188,8 @@ function Related({ domain, page }: { domain: string; page: Body }) {
   const [selected, select] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [useGroups, setGrouped] = useState(true);
+  const [hierarchy, setHierarchy] = useState<LocalGraphHierarchy>(() =>
+    localStorage.getItem('knowledge-local-graph-hierarchy') === 'full' ? 'full' : 'compact');
   const [extra, setExtra] = useState<Batch[]>([]);
   const [generation, resetGeneration] = useState(0);
   const [limits, setLimits] = useState<Record<string,number>>({});
@@ -195,6 +197,12 @@ function Related({ domain, page }: { domain: string; page: Body }) {
   const batch = prefs?.batch ?? 5;
   function reset() {
     select(null); setExpanded(new Set()); setExtra([]); setLimits({}); setGrouped(true); resetGeneration(n=>n+1);
+  }
+  function changeHierarchy(next: LocalGraphHierarchy) {
+    setHierarchy(next);
+    localStorage.setItem('knowledge-local-graph-hierarchy', next);
+    setExpanded(new Set());
+    setLimits({});
   }
   const modal = useRef<HTMLDialogElement>(null);
   const [enlarged, enlarge] = useState(false);
@@ -210,11 +218,11 @@ function Related({ domain, page }: { domain: string; page: Body }) {
   const paths = useMemo(()=>['[]', ...expanded], [expanded]);
   const requests = useMemo(()=>paths.flatMap(key=>Array.from({length:limits[key] ?? 1},(_,i)=>({key,offset:i*batch}))),[paths,limits,batch]);
   const response = useQueries({queries:requests.map(({key,offset})=>({
-    queryKey:['local-groups',domain,page.id,groupOrderKey,key,offset,batch,dims.data?.min_group_size],
+    queryKey:['local-groups',domain,page.id,hierarchy,groupOrderKey,key,offset,batch,dims.data?.min_group_size],
     enabled: !dims.isPending,
     queryFn: async ({signal}: {signal:AbortSignal}) => {
       const res=await fetch(base+'/'+encodeURIComponent(domain)+'/neighbor-groups',{method:'POST',signal,headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({id:page.id,fields:order,orders,path:JSON.parse(key),limit:batch,offset,minimum:dims.data?.min_group_size ?? 1})});
+        body:JSON.stringify({id:page.id,fields:order,orders,path:JSON.parse(key),hierarchy,limit:batch,offset,minimum:dims.data?.min_group_size ?? 1})});
       if (!res.ok) throw new Error('分类成员查询失败');
       return await res.json() as GroupPage;
     },staleTime:60000
@@ -259,7 +267,7 @@ function Related({ domain, page }: { domain: string; page: Body }) {
       for (const n of slice.nodes) { addEntity(n,depth,parent); if(parent!==page.id) membership(parent,n.id); }
       for (const e of slice.edges) allEdges.set(edgeKey(e),e);
       for (const g of slice.groups) {
-        const id=JSON.stringify([...JSON.parse(key),g.value]);
+        const id=JSON.stringify(g.path ?? [...JSON.parse(key),g.value]);
         nodes.push({id,subjectGroup:depth === 1,label:g.label+' · '+g.count,kind:'group',depth,parentId:parent,count:g.count,expanded:expanded.has(id)});
         membership(parent,id);
         if(expanded.has(id)) branch(id,id,depth+1);
@@ -313,8 +321,12 @@ function Related({ domain, page }: { domain: string; page: Body }) {
     const edges = (first?.edges ?? []).filter(e => ids.has(e.source) && ids.has(e.target));
     return entityGraph(page, [{ parent: page.id, nodes, edges }, ...result.pages.filter(p=>!!p).map(p=>({ parent:page.id,nodes:p!.nodes,edges:p!.edges })), ...extra],capacity);
   }, [page, query.data?.pages, result.pages, extra, capacity]);
-  const grouped = useGroups && view.nodes.some(n => n.kind === 'group');
+  const grouped = useGroups && (!!result.pages[0] || !result.error);
+  const groupingPending = grouped && !result.pages[0];
   const inlineView = grouped ? view : graph.view;
+  useEffect(() => {
+    if (!groupingPending && selected && !inlineView.nodes.some(n => n.id === selected)) select(page.id);
+  }, [groupingPending, inlineView, selected, page.id]);
   const memberKey = selected && expanded.has(selected) ? selected : '[]';
   const members = result.pages[paths.indexOf(memberKey)];
   const more = members && members.nodes.length < (members.total ?? 0) && graph.records.size < capacity ?
@@ -350,6 +362,7 @@ function Related({ domain, page }: { domain: string; page: Body }) {
     <dialog ref={modal} aria-label="关联图谱" className="knowledge-graph-dialog" onClose={() => enlarge(false)}>
       {enlarged && <LocalGraphExplorer colors={colors} domain={domain} page={page} graph={graph} config={config} groupedView={view}
         key={generation} reset={reset} prefs={prefs} moreGroups={more}
+        hierarchy={hierarchy} changeHierarchy={changeHierarchy} groupingPending={groupingPending} groupingError={result.error}
         selection={selected} select={select} grouped={grouped} setGrouped={setGrouped} setExtra={setExtra} toggleGroup={toggleGroup} close={() => modal.current?.close()} />}
     </dialog>
     {count > 0 && <section className="backlinks">
