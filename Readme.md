@@ -1,21 +1,27 @@
 # DeepScope 设计文档
 
-[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/skydtrtzmr/DeepScope)
+## 启动 Markdown 知识库服务
 
-## 1. 项目概述
-- **产品名称**：DeepScope  
-- **定位**：纯前端通用图谱可视化组件，支持累积式增长、可配置深度/广度、详情列表联动，可嵌入 U3 等外部系统。  
-- **核心特性**：
-  - 初始图谱由后端决定并返回核心节点及边。
-  - 用户点击节点时，按可配置的 `m`（直接邻居数）和 `n`（间接层数）向后端请求新子图，并**追加**到现有画布（累积增长）。
-  - 支持用户通过界面控件实时调整 `m`、`n` 值（默认 `m=5`，`n=2`，前端可配置初始值）。
-  - 支持对同一节点分批加载更多直接邻居（通过"加载更多"按钮，仅广度，不触发深度）。
-  - 图谱右侧提供详情列表，展示当前选中节点的**已加载**直接邻居，支持点击跳转或高亮图谱节点；列表采用虚拟滚动优化长列表性能。
-  - 纯 iframe 嵌入，可通过URL传递首屏参数，不依赖外部系统通信。
+**Windows PowerShell 本地启动**。在DeepScope 项目根目录执行下面的命令。
 
-## 2. 使用说明
+```powershell
+cd ./backend/
+uv run --no-project --python 3.12 --with-requirements ./knowledge/requirements.txt python -m knowledge
+```
 
-### 启动后端
+**Linux 离线部署后启动**。在 DeepScope 项目根目录执行下面的命令。
+
+```sh
+PYTHONPATH=./backend/ .venv-knowledge/bin/python -m knowledge
+```
+
+启动后打开 [DeepScope 知识库](http://127.0.0.1:9766/)。监听地址由 DeepScope 根目录的 `config.json` 决定。
+
+Linux 首次安装请按[离线部署说明](./backend/knowledge/README.md#linux-离线部署)准备依赖包和前端构建产物。
+
+## 原版通用图谱演示
+
+### 启动演示后端
 
 在后端目录下运行
 ```
@@ -119,7 +125,7 @@ npm run preview
 
 ### 5.2 Bruno API 测试
 
-项目内置 Bruno 测试集合，位于 `backend/bruno-api-test/DeepScope/`，覆盖所有 5 个接口。用 [Bruno](https://www.usebruno.com/) 打开该目录即可使用。
+项目内置 Bruno 测试集合，位于 `backend/tests/bruno/DeepScope/`，覆盖所有 5 个接口。用 [Bruno](https://www.usebruno.com/) 打开该目录即可使用。
 
 ---
 

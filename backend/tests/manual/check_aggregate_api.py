@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
 """聚合 mock 接口自测脚本：覆盖协议验收用例与错误场景（仅开发验证用，可删除）"""
 import json
+import os
 import urllib.request
 import urllib.error
 
-BASE = "http://127.0.0.1:8002/api/graph"
+BASE = os.environ.get("DEEPSCOPE_TEST_GRAPH_URL", "http://127.0.0.1:8002/api/graph")
 
 
 def call(method: str, path: str, body: dict | None = None):

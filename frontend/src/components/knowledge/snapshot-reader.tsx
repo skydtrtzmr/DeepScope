@@ -132,13 +132,26 @@ function Chart({ source }: { source: string }) {
   return <figure>{error && <p role="alert">图表配置错误 · {error}</p>}<div hidden={!!error} ref={host} className="knowledge-chart" aria-label="ECharts 图表" /></figure>;
 }
 
+function attachmentUrl(href: string, prefix?: string | null) {
+  if (!prefix || href.startsWith('//')) return null;
+  const path = '/' + href.replace(/^(?:\.\.?\/)+/, '').replace(/^\//, '');
+  if (!path.startsWith(prefix + '/')) return null;
+  const url = new URL(path, 'https://knowledge.local');
+  return url.pathname.startsWith(prefix + '/') ? url.pathname + url.search + url.hash : null;
+}
+
 // Markdown parsing is the costliest render step: skip it unless the text or link resolution changes.
-const Article = memo(function Article({ source, domain, link, ids }: { source: string; domain: string; link: (href: string) => string; ids: Map<string, string> }) {
+const Article = memo(function Article({ source, domain, link, ids, attachmentPrefix }: { source: string; domain: string; link: (href: string) => string; ids: Map<string, string>; attachmentPrefix?: string | null }) {
   const heading = (tag: string) => ({ children }: { children?: ReactNode }) =>
     createElement(tag, { id: ids.get(textOf(children)) }, children);
   return <ReactMarkdown remarkPlugins={remarkPlugins} components={{
     h1: heading('h1'), h2: heading('h2'), h3: heading('h3'), h4: heading('h4'),
-    a: ({ href, children }) => <Link domain={domain} to={link(href || '')}>{children}</Link>,
+    a: ({ href, children }) => {
+      const file = attachmentUrl(href || '', attachmentPrefix);
+      return <Link domain={domain} to={file || link(href || '')} download={file ? true : undefined}>{children}</Link>;
+    },
+    img: ({ node: _node, src, alt, ...props }) =>
+      <img {...props} alt={alt ?? ''} src={attachmentUrl(src || '', attachmentPrefix) || src} />,
     pre: ({ node, children }) => {
       const code = node?.children[0];
       if (code?.type === 'element' && code.tagName === 'code' && Array.isArray(code.properties.className) && code.properties.className.includes('language-echarts')) {
@@ -516,7 +529,15 @@ function Reader({ domain, domainName, header, onOpenSearch, globalOpen, onCloseG
   useLayoutEffect(() => {
     if (dimensionView || (page && !loading) || body.error) restoreScroll(location.key, main.current);
   }, [location.key, dimensionView, page, loading, body.error]);
+  const attachmentPrefix = useQuery({
+    queryKey: ['knowledge-attachments'],
+    staleTime: Infinity,
+    retry: false,
+    queryFn: ({ signal }) => read<{ url_path: string | null }>('/api/knowledge/attachments', signal),
+  }).data?.url_path;
   const link = useCallback((href: string) => {
+    const file = attachmentUrl(href, attachmentPrefix);
+    if (file) return file;
     if (/^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(href)) return href;
     const url = new URL(href, 'https://knowledge.local' + (activeFolder || '/').replace(/\/$/, '') + '/');
     const path = decodeURIComponent(url.pathname);
@@ -526,7 +547,7 @@ function Reader({ domain, domainName, header, onOpenSearch, globalOpen, onCloseG
     const folderPath = path.replace(/\/index(?:\.md|\.html)?$|\/$/i, '') || '/';
     if (isFolderPath(folderPath)) return address(domain, folderPath, true);
     return address(domain, name);
-  }, [domain, activeFolder]);
+  }, [domain, activeFolder, attachmentPrefix]);
   const prepared = useMemo(() => {
     if (!page) return { source: '', entries: [] as TocEntry[], ids: new Map<string, string>() };
     const fallback = folder ? '该目录暂无说明。' : page.type === 'virtual' ? '此链接指向的页面尚未生成。' : '';
@@ -552,7 +573,7 @@ function Reader({ domain, domainName, header, onOpenSearch, globalOpen, onCloseG
         <h1 className="page-title">{folder && id === '/' ? domainName : page.title}</h1>
         <NoteProperties frontmatter={page.frontmatter} displayFields={page.display_fields ?? undefined} domain={domain} link={link} onSearchTag={tag => onOpenSearch('#' + tag)} />
         <article>
-          <Article source={prepared.source} domain={domain} link={link} ids={prepared.ids} />
+          <Article source={prepared.source} domain={domain} link={link} ids={prepared.ids} attachmentPrefix={attachmentPrefix} />
         </article>
         {folder && <><FolderScopeGraph domain={domain} folderId={id} global={id === '/'} externalOpen={id === '/' && globalOpen} onDismiss={onCloseGlobal} /><FolderListing domain={domain} folderId={id} /></>}
       </>}
@@ -576,8 +597,9 @@ export function SnapshotReader() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const domains = useQuery({ queryKey: ['snapshot-domains'], staleTime: fresh, queryFn: ({ signal }) => read<{ id: string; name: string }[]>(base + '?include_names=true', signal) });
-  const domain = location.knowledge || domains.data?.[0]?.id;
-  const domainName = domains.data?.find(entry => entry.id === domain)?.name ?? domain;
+  const selected = domains.data?.find(entry => entry.id === location.knowledge);
+  const domain = selected?.id;
+  const domainName = selected?.name;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -599,8 +621,11 @@ export function SnapshotReader() {
         <button type="button" aria-label="返回" title="返回" disabled={!location.canGoBack} onClick={() => stepHistory(-1)}><ArrowLeft size={17} aria-hidden="true" /></button>
         <button type="button" aria-label="前进" title="前进" disabled={!location.canGoForward} onClick={() => stepHistory(1)}><ArrowRight size={17} aria-hidden="true" /></button>
       </nav>
-      {domain ? <Link className="domain-home-link" domain={domain} to={address(domain, '/', true)}><strong>{domainName}</strong></Link> : <strong>DeepScope 知识库</strong>}
-      <select aria-label="业务域" value={domain || ''} onChange={e => navigate(address(e.target.value, '/', true))}>{domains.data?.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
+      {domain ? <>
+        <Link domain={domain} to="?knowledge=" className="knowledge-catalog-link">全部业务域</Link>
+        <Link className="domain-home-link" domain={domain} to={address(domain, '/', true)}><strong>{domainName}</strong></Link>
+        <select aria-label="业务域" value={domain} onChange={e => navigate(address(e.target.value, '/', true))}>{domains.data?.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
+      </> : <strong>DeepScope 知识库</strong>}
       <div className="knowledge-view-tools">
         <button type="button" disabled={!domain || !!domains.error} aria-label="查看全局图谱" title="查看全局图谱" aria-haspopup="dialog" onClick={() => setGlobalLocation(location.key)}><Globe size={19} /></button>
         <button type="button" aria-label="阅读模式" title={reading ? '退出阅读模式' : '阅读模式'} aria-pressed={reading} onClick={() => setReading(value => !value)}><BookOpen size={19} /></button>
@@ -609,7 +634,29 @@ export function SnapshotReader() {
   </>;
   return <GraphDarkMode.Provider value={dark}><div className={dark ? "knowledge-reader dark" : "knowledge-reader"} data-reading={reading}>
     {domain && !domains.error ? <AggregationPreferences key={domain} domain={domain}><Reader domain={domain} domainName={domainName || domain} header={header} onOpenSearch={openSearch} globalOpen={globalLocation === location.key} onCloseGlobal={() => setGlobalLocation(null)} /></AggregationPreferences> :
-      <><header>{header}</header>{domains.error ? <p role="alert">{domains.error.message}</p> : <p>{domains.isLoading ? '正在读取业务域…' : '暂无已构建的知识库。'}</p>}</>}
+      <><header>{header}</header>
+        <main className="knowledge-catalog">
+          <h1>业务域</h1>
+          {domains.isPending ? <p role="status">正在读取业务域…</p> : domains.isError ? <>
+            <p role="alert">{domains.error.message}</p>
+            <button type="button" onClick={() => void domains.refetch()}>重新加载</button>
+          </> : <>
+            {location.knowledge && <p role="status">业务域「{location.knowledge}」不存在或尚未发布。</p>}
+            {domains.data.length ? <ul>
+              {domains.data.map(entry => <li key={entry.id}>
+                <Link domain={entry.id} to={address(entry.id, '/', true)}>
+                  <span>{entry.name}</span>
+                  {entry.name !== entry.id && <small>{entry.id}</small>}
+                </Link>
+              </li>)}
+            </ul> : <>
+              <p>暂无已发布的知识库。</p>
+              <p>构建或发布业务域快照后，刷新此页即可查看。</p>
+              <button type="button" onClick={() => void domains.refetch()}>刷新列表</button>
+            </>}
+          </>}
+        </main>
+      </>}
     {searchOpen && domain && <SearchOverlay domain={domain} initialQuery={searchQuery} onClose={() => setSearchOpen(false)} />}
   </div></GraphDarkMode.Provider>;
 }

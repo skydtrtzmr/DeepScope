@@ -3,7 +3,7 @@
 为所有 *.db 文件的 nodes 表添加 description 列，并批量生成 markdown 格式的描述。
 
 用法:
-    python add_description.py
+    python tools/add_description.py
 
 逻辑:
     1. ALTER TABLE nodes ADD COLUMN description TEXT DEFAULT ''
@@ -18,7 +18,7 @@ from pathlib import Path
 
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-DATA_DIR = SCRIPT_DIR
+DATA_DIR = os.path.dirname(SCRIPT_DIR)
 
 
 def build_description(fm: dict, node_id: str, category: str) -> str:

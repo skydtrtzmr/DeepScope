@@ -200,8 +200,12 @@ export function setEndpointPaths(paths: Record<string, string>) {
   Object.assign(_endpoints, paths);
 }
 
+function urlDomain(): string | undefined {
+  return new URLSearchParams(window.location.search).get('domain') || undefined;
+}
+
 // 初始加载
-export async function fetchInitialGraph(domain?: string): Promise<GraphData> {
+export async function fetchInitialGraph(domain = urlDomain()): Promise<GraphData> {
   const params: Record<string, string> = {};
   if (domain) params.domain = domain;
   const { data } = await api.get(_endpoints.initial, { params });
@@ -232,7 +236,7 @@ export interface ExpandGraphResponse {
 }
 
 // 按 ID 查询节点（仅返回节点，无边）
-export async function fetchNodesByIds(ids: string[], domain?: string): Promise<GraphData> {
+export async function fetchNodesByIds(ids: string[], domain = urlDomain()): Promise<GraphData> {
   const params: Record<string, string> = { ids: ids.join(',') };
   if (domain) params.domain = domain;
   const { data } = await api.get(_endpoints.nodes, { params });
@@ -246,7 +250,8 @@ export async function expandGraph(params: ExpandGraphParams, filters?: Record<st
     m: params.m,
     n: params.n,
   };
-  if (params.domain) body.domain = params.domain;
+  const domain = params.domain ?? urlDomain();
+  if (domain) body.domain = domain;
   // 携带请求过滤条件
   if (filters && Object.keys(filters).length > 0) {
     body.filter = filters;
@@ -263,7 +268,8 @@ export async function fetchNeighbors(params: NeighborParams, filters?: Record<st
     limit: params.limit,
     excludeIds: params.excludeIds,
   };
-  if (params.domain) body.domain = params.domain;
+  const domain = params.domain ?? urlDomain();
+  if (domain) body.domain = domain;
   // 携带请求过滤条件
   if (filters && Object.keys(filters).length > 0) {
     body.filter = filters;

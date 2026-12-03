@@ -6,3 +6,7 @@ backend/.quartz-cache.db
 *.db-shm
 *.db-wal
 /frontend/dist-workbench
+
+/data/
+__pycache__/
+/offline/

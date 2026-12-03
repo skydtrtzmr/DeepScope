@@ -1,7 +1,7 @@
 """
 初始化图谱可视化字段到 Quartz 缓存 SQLite 数据库。
 
-用法: python init_graph_fields.py
+用法: python tools/init_graph_fields.py
 
 功能:
   1. 为 nodes 表新增/更新: size, category, color, label, rank, domain
@@ -16,7 +16,7 @@ import sqlite3
 from collections import defaultdict
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.path.join(SCRIPT_DIR, ".quartz-cache.db")
+DB_PATH = os.path.join(SCRIPT_DIR, "..", ".quartz-cache.db")
 
 # ── 域配置（测试用） ──────────────────────────────────────
 # 按节点 ID hash 分配到不同域

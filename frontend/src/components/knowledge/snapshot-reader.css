@@ -9,6 +9,17 @@
 .knowledge-history button:hover:enabled{background:var(--knowledge-raised,#edf4fa);color:var(--knowledge-link,#254f73)}
 .knowledge-history button:disabled{opacity:.35;cursor:default}
 
+/* ============ Knowledge catalog ============ */
+.knowledge-reader header .knowledge-catalog-link{margin-left:0;color:var(--knowledge-link,#225c86)}
+.knowledge-catalog{width:min(100%,760px);margin:0 auto;padding:36px clamp(16px,5vw,40px);overflow:auto}
+.knowledge-catalog h1{font-size:1.75rem;font-weight:700;margin:0 0 20px}
+.knowledge-catalog p{margin:0 0 14px;overflow-wrap:anywhere}
+.knowledge-catalog ul{margin:18px 0 0;padding:0;list-style:none;border-block-start:1px solid var(--knowledge-border,#d9e1e8)}
+.knowledge-catalog li a{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;min-height:48px;padding:10px 12px;border-bottom:1px solid var(--knowledge-border,#d9e1e8);color:var(--knowledge-link,#225c86);overflow-wrap:anywhere}
+.knowledge-catalog li a:hover{background:var(--knowledge-raised,#edf4fa);text-decoration:underline}
+.knowledge-catalog li small{color:var(--knowledge-text,#343a40)}
+.knowledge-catalog button{min-height:44px;border:1px solid var(--knowledge-border,#c7d2df);border-radius:5px;padding:6px 12px;cursor:pointer}
+
 /* ============ Three-column layout (Quartz default frame) ============ */
 .knowledge-layout{flex:1;min-height:0;display:grid;grid-template-columns:minmax(230px,290px) minmax(0,1fr) 320px}
 .knowledge-layout[data-has-right="false"]{grid-template-columns:minmax(230px,290px) minmax(0,1fr)}

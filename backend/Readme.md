@@ -1,17 +1,50 @@
+# DeepScope 后端
+
+## 启动 Markdown 知识库服务
+
+**Windows PowerShell 本地启动**。在`backend/` 目录执行下面的命令。
+
+```powershell
+uv run --no-project --python 3.12 --with-requirements ./knowledge/requirements.txt python -m knowledge
+```
+
+**Linux 离线部署后启动**。在 DeepScope 项目根目录执行下面的命令。
+
+```sh
+PYTHONPATH=./backend/ .venv-knowledge/bin/python -m knowledge
+```
+
+启动后打开 [DeepScope 知识库](http://127.0.0.1:9766/)。监听地址由 DeepScope 根目录的 `config.json` 决定。
+
+Linux 首次安装请按[离线部署说明](./knowledge/README.md#linux-离线部署)准备依赖包和前端构建产物。
+
+| 位置 | 用途 |
+|---|---|
+| [knowledge/](knowledge/README.md) | 独立 Markdown 知识库服务，管理生效配置并查询已发布的 SQLite 快照 |
+| server.py | 原版通用图谱的参考后端，读取演示图谱 SQLite，并提供节点查询和展开接口。聚合接口使用演示数据 |
+| demo/ | 通用图谱服务加载的聚合示例路由和默认首屏节点配置 |
+| tools/ | 演示数据生成与维护脚本，从 backend 目录按需执行 |
+| tests/ | 自动化测试、manual/ 下的联机自测和 bruno/ 下的接口集合 |
+
+## 启动通用图谱演示服务
+
+```sh
 cd backend
 uv run python server.py
 # 默认端口 8002，如需指定：
 uv run uvicorn server:app --host 0.0.0.0 --port 8002
+
+```
 
 ## 测试业务域 `demo-defect`（缺陷处置中的关联知识应用）
 
 数据由一个零依赖的 Node 脚本生成，产物为 `backend/demo-defect.db`（`server.py` 扫描 `*.db`，文件名即域名，服务端无需改动）：
 
 ```bash
-node gen_demo_defect.mjs                 # 默认 small（103 节点 / 206 边，固定种子，可重复生成）
-node gen_demo_defect.mjs --scale medium  # 长尾记录 ×3
-node gen_demo_defect.mjs --scale large   # 长尾记录 ×50（规模/性能验证）
-node gen_demo_defect.mjs --seed 123      # 换随机种子
+node tools/gen_demo_defect.mjs                 # 默认 small（103 节点 / 206 边，固定种子，可重复生成）
+node tools/gen_demo_defect.mjs --scale medium  # 长尾记录 ×3
+node tools/gen_demo_defect.mjs --scale large   # 长尾记录 ×50（规模/性能验证）
+node tools/gen_demo_defect.mjs --seed 123      # 换随机种子
 ```
 
 脚本每次运行前重建库文件，并打印自检报告（节点/边计数、类别分布、孤立节点、入口可达性、重复 id/边、description 覆盖率、journal_mode）。
@@ -39,7 +72,7 @@ uv run python server.py 8002
 
 ## 知识图谱聚合接口 v1（Mock）
 
-`aggregate_mock.py` 按协议《知识图谱聚合接口 v1》实现五条路由，随 `server.py` 一起挂载（内存固定样例，不查数据库、不真正计算指标）：
+`demo/aggregate_mock.py` 按协议《知识图谱聚合接口 v1》实现五条路由，随 `server.py` 一起挂载（内存固定样例，不查数据库、不真正计算指标）：
 
 | 路由 | 说明 |
 | --- | --- |
@@ -61,7 +94,7 @@ uv run python server.py 8002
 | `expand` `offset=999` | 首次 500（模拟失败重试不跳页），重试返回空页 200 |
 | 日期范围选无数据年份（如 2025） | groups=[] 空态 |
 
-自测：`uv run python test_aggregate_mock.py`（20 项断言，覆盖协议验收用例 1-7 与错误场景）。
+自测：`uv run python tests/manual/check_aggregate_api.py`（20 项断言，覆盖协议验收用例 1-7 与错误场景）。
 
 ### 端口约定
 

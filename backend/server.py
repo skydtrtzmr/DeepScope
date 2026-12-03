@@ -26,7 +26,7 @@ import jwt
 from datetime import datetime, timedelta, timezone
 
 # 知识图谱聚合接口 v1 —— Mock 实现（内存固定样例，与真实图谱路由同服务挂载）
-from aggregate_mock import (
+from demo.aggregate_mock import (
     router as aggregate_router,
     AGGREGATE_DEMO_NODES,
     AGGREGATE_DEMO_EDGES,
@@ -36,7 +36,7 @@ from aggregate_mock import (
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = SCRIPT_DIR
-INIT_CONFIG_PATH = os.path.join(SCRIPT_DIR, "mock_graph.json")
+INIT_CONFIG_PATH = os.path.join(SCRIPT_DIR, "demo", "mock_graph.json")
 
 # Token 测试配置（仅测试用，生产环境请使用真实的签发服务）
 AUTH_TEST_SECRET = "deepscope-test-key"

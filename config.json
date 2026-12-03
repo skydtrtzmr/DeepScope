@@ -1,0 +1,9 @@
+{
+  "listen_addr": "0.0.0.0:9766",
+  "input_dir": "./input/",
+  "data_dir": "./data/",
+  "attachments": {
+    "directory": "./attachments/",
+    "url_path": "assets"
+  }
+}

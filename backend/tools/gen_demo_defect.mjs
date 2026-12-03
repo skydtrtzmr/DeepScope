@@ -4,10 +4,10 @@
  * 主题：缺陷处置中的关联知识应用
  *
  * 用法：
- *     node gen_demo_defect.mjs                    # 默认 small（约 100 节点），固定种子
- *     node gen_demo_defect.mjs --scale medium     # 长尾数据 ×3
- *     node gen_demo_defect.mjs --scale large      # 长尾数据 ×50（性能压测用）
- *     node gen_demo_defect.mjs --seed 123         # 覆盖随机种子
+ *     node tools/gen_demo_defect.mjs                    # 默认 small（约 100 节点），固定种子
+ *     node tools/gen_demo_defect.mjs --scale medium     # 长尾数据 ×3
+ *     node tools/gen_demo_defect.mjs --scale large      # 长尾数据 ×50（性能压测用）
+ *     node tools/gen_demo_defect.mjs --seed 123         # 覆盖随机种子
  *
  * 产出：backend/demo-defect.db（nodes / edges / metadata 三张表，schema 与 demo-core.db 完全一致）
  *
@@ -26,7 +26,7 @@ import { fileURLToPath } from 'node:url';
 // ── 配置 ────────────────────────────────────────────────
 
 const DOMAIN = 'demo-defect';
-const DB_PATH = fileURLToPath(new URL('./demo-defect.db', import.meta.url));
+const DB_PATH = fileURLToPath(new URL('../demo-defect.db', import.meta.url));
 const TABLE_NODES = 'nodes';
 const TABLE_EDGES = 'edges';
 
