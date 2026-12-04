@@ -1,140 +1,81 @@
-"""Folder-level dimension configuration stored in master/detail tables (config.db).
+"""Resolve folder configuration and adapt the existing domain and folder APIs."""
 
-Contract mirrors the quartz go server: the request/response shapes of
-`PUT /api/domain/{domain}` and `GET/PUT /api/domain/{domain}/_folder/{folder}`
-stay identical, but the persistence layer swaps "patch quartz.config.yaml"
-for writing these tables:
-
-- KB_FOLDER_CONFIG        one row = one folder subject's config record
-                          (FOLDER '' = the domain-level default subject);
-                          carries the sort section and domain parameters
-                          (FOLDER_DEPTH / MIN_GROUP_SIZE on the default row).
-- KB_FOLDER_CONFIG_FIELD  one row = one field on a subject's chain
-                          (SECTION 'aggregation' | 'properties', ROW_NO = order).
-"""
-
-import sqlite3
-import uuid
+import json
 
 from fastapi import HTTPException
 
+from .configuration import ensure_domain, ensure_subject, normalize_folder, set_title
 from .storage import reader, require_domain
 
 SECTIONS = ("aggregation", "properties")
 
-def initialize(c):
-    c.execute("""CREATE TABLE IF NOT EXISTS KB_FOLDER_CONFIG (
-        ID TEXT PRIMARY KEY, DOMAIN TEXT NOT NULL, FOLDER TEXT NOT NULL DEFAULT '',
-        FOLDER_DEPTH INTEGER, MIN_GROUP_SIZE INTEGER,
-        SORT_FIELD TEXT, SORT_ORDER TEXT, ENABLED INTEGER NOT NULL DEFAULT 1,
-        UNIQUE (DOMAIN, FOLDER))""")
-    c.execute("""CREATE TABLE IF NOT EXISTS KB_FOLDER_CONFIG_FIELD (
-        PARENT_ID TEXT NOT NULL, SECTION TEXT NOT NULL, FIELD TEXT NOT NULL, ROW_NO INTEGER NOT NULL,
-        UNIQUE (PARENT_ID, SECTION, FIELD))""")
-# ---- folder path helpers ----
-
-def _normalize(folder):
-    """'员工' 与 '/员工' 统一为相对路径形式；嵌套直拼（任务/年度）。"""
-    return (folder or "").strip().strip("/")
-
 
 def _ancestor_chain(folder):
-    """最具体到最浅的祖先目录（不含 default）。"""
-    parts = [p for p in _normalize(folder).split("/") if p]
-    return ["/".join(parts[:i]) for i in range(len(parts), 0, -1)]
-
-
-# ---- persistence helpers ----
-
-def _ensure_row(c, domain, folder):
-    row = c.execute("SELECT ID FROM KB_FOLDER_CONFIG WHERE DOMAIN=? AND FOLDER=?",
-                    (domain, folder)).fetchone()
-    if row is not None:
-        return row["ID"]
-    row_id = uuid.uuid4().hex
-    c.execute("INSERT INTO KB_FOLDER_CONFIG (ID, DOMAIN, FOLDER) VALUES (?, ?, ?)",
-              (row_id, domain, folder))
-    return row_id
-
-
-def _set_domain_params(c, domain, folder_depth, min_group_size):
-    row_id = _ensure_row(c, domain, "")
-    c.execute("UPDATE KB_FOLDER_CONFIG SET FOLDER_DEPTH=?, MIN_GROUP_SIZE=? WHERE ID=?",
-              (folder_depth, min_group_size, row_id))
+    """From the current folder up to the root subject (empty path)."""
+    parts = [p for p in normalize_folder(folder).split("/") if p]
+    return ["/".join(parts[:i]) for i in range(len(parts), -1, -1)]
 
 
 def _set_section(c, domain, folder, section, fields):
-    row_id = _ensure_row(c, domain, folder)
-    c.execute("DELETE FROM KB_FOLDER_CONFIG_FIELD WHERE PARENT_ID=? AND SECTION=?", (row_id, section))
-    for row_no, field in enumerate(fields):
-        c.execute("INSERT INTO KB_FOLDER_CONFIG_FIELD (PARENT_ID, SECTION, FIELD, ROW_NO) VALUES (?, ?, ?, ?)",
-                  (row_id, section, field, row_no))
+    row_id = ensure_subject(c, domain, folder)
+    c.execute("DELETE FROM kb_dimension_config WHERE subject_id=? AND section=?", (row_id, section))
+    c.executemany("INSERT INTO kb_dimension_config (subject_id,section,field,row_no) VALUES (?,?,?,?)",
+                  ((row_id, section, field, row_no) for row_no, field in enumerate(fields)))
     _prune(c, domain, folder)
 
 
 def _set_sort(c, domain, folder, field, order):
-    row_id = _ensure_row(c, domain, folder)
-    c.execute("UPDATE KB_FOLDER_CONFIG SET SORT_FIELD=?, SORT_ORDER=? WHERE ID=?",
-              (field, order, row_id))
+    row_id = ensure_subject(c, domain, folder)
+    c.execute("UPDATE kb_subject_config SET sort_field=?, sort_order=? WHERE id=?", (field, order, row_id))
     _prune(c, domain, folder)
 
 
+def set_aggregation_order(c, domain, folder, order):
+    folder = normalize_folder(folder)
+    if order is None:
+        c.execute("UPDATE kb_subject_config SET aggregation_order=NULL WHERE domain=? AND folder=?", (domain, folder))
+        _prune(c, domain, folder)
+    else:
+        row_id = ensure_subject(c, domain, folder)
+        c.execute("UPDATE kb_subject_config SET aggregation_order=? WHERE id=?",
+                  (json.dumps(order, ensure_ascii=False), row_id))
+
+
 def _prune(c, domain, folder):
-    """A folder row with no chain and no sort is an unconfigured subject: drop it."""
-    if not folder:
-        return  # default 行还承载域级参数，保留
-    row = c.execute("SELECT ID, SORT_FIELD FROM KB_FOLDER_CONFIG WHERE DOMAIN=? AND FOLDER=?",
-                    (domain, folder)).fetchone()
-    if row is None:
-        return
-    used = c.execute("SELECT 1 FROM KB_FOLDER_CONFIG_FIELD WHERE PARENT_ID=? LIMIT 1",
-                     (row["ID"],)).fetchone()
-    if used is None and not row["SORT_FIELD"]:
-        c.execute("DELETE FROM KB_FOLDER_CONFIG WHERE ID=?", (row["ID"],))
+    c.execute("""DELETE FROM kb_subject_config WHERE domain=? AND folder=?
+        AND coalesce(sort_field, '')='' AND aggregation_order IS NULL
+        AND NOT EXISTS (SELECT 1 FROM kb_dimension_config WHERE subject_id=kb_subject_config.id)""",
+              (domain, folder))
 
-
-# ---- reads / resolution ----
 
 def _load(c, domain):
-    """{folder: {"aggregation": [...], "properties": [...], "sort": (field, order),
-                 "folder_depth": n, "min_group_size": n}}"""
-    records = {}
-    for row in c.execute("SELECT * FROM KB_FOLDER_CONFIG WHERE DOMAIN=?", (domain,)):
-        records[row["FOLDER"]] = {
-            "aggregation": [], "properties": [], "sort": (row["SORT_FIELD"], row["SORT_ORDER"]),
-            "folder_depth": row["FOLDER_DEPTH"], "min_group_size": row["MIN_GROUP_SIZE"],
-        }
+    records = {
+        row["folder"]: {"aggregation": [], "properties": [], "sort": (row["sort_field"], row["sort_order"])}
+        for row in c.execute("SELECT folder,sort_field,sort_order FROM kb_subject_config WHERE domain=?", (domain,))
+    }
     for row in c.execute(
-            "SELECT f.SECTION, f.FIELD, f.ROW_NO, m.FOLDER FROM KB_FOLDER_CONFIG_FIELD f"
-            " JOIN KB_FOLDER_CONFIG m ON m.ID=f.PARENT_ID WHERE m.DOMAIN=? ORDER BY f.ROW_NO", (domain,)):
-        record = records.get(row["FOLDER"])
-        if record is not None and row["SECTION"] in SECTIONS:
-            record[row["SECTION"]].append(row["FIELD"])
+            "SELECT f.section,f.field,m.folder FROM kb_dimension_config f"
+            " JOIN kb_subject_config m ON m.id=f.subject_id WHERE m.domain=? ORDER BY f.row_no", (domain,)):
+        records[row["folder"]][row["section"]].append(row["field"])
     return records
 
 
-def _resolve_section(records, folder, section):
-    """(source, fields)：最具体到 default 第一个配置了该段的目录。"""
-    for candidate in _ancestor_chain(folder) + [""]:
+def _resolve_section(records, folders, section):
+    for candidate in folders:
         record = records.get(candidate)
         if record and record[section]:
-            return ("default" if candidate == "" else candidate), record[section]
-    return None, []
+            return (candidate or "default"), record[section]
+    return "default", []
 
 
 def _resolve_sort(records, folder):
-    for candidate in _ancestor_chain(folder) + [""]:
+    for candidate in _ancestor_chain(folder):
         record = records.get(candidate)
         if record and record["sort"][0]:
             source = "default" if candidate == "" else candidate
             return {"configured_source": source, "field": record["sort"][0],
                     "order": record["sort"][1] or "asc"}
     return {"configured_source": "default", "field": "title", "order": "asc"}
-
-
-def effective_chain(c, domain, folder):
-    """聚合字段链（最具体覆盖 → default）；供聚合计算与图谱分组复用。"""
-    return _resolve_section(_load(c, domain), _normalize(folder), "aggregation")[1]
 
 
 def domain_view(c, domain):
@@ -144,16 +85,17 @@ def domain_view(c, domain):
     for folder, record in records.items():
         if folder and record["aggregation"]:
             folders[folder] = record["aggregation"]
-    row = c.execute("SELECT title FROM knowledge_domain_settings WHERE domain=?", (domain,)).fetchone()
-    title = row[0] if row else domain
+    row = c.execute("SELECT title,folder_depth,min_group_size FROM kb_domain_config WHERE domain=?", (domain,)).fetchone()
+    title = (row["title"] if row else None) or domain
     return {
         "domain": domain,
         "domain_name": domain,
         "display_name": title,
         "page_title": title,
         "aggregation": {
-            "folder_depth": default.get("folder_depth") or 1,
-            "min_group_size": default.get("min_group_size") or 1,
+            "folder_depth": row["folder_depth"] if row else 1,
+            "min_group_size": row["min_group_size"] if row else 1,
+            # Legacy API alias for the root folder subject.
             "default": default.get("aggregation") or [],
             "folders": folders,
         },
@@ -161,20 +103,16 @@ def domain_view(c, domain):
 
 
 def folder_view(c, domain, folder, display=None):
-    folder = display if display is not None else _normalize(folder)
+    folder = display if display is not None else normalize_folder(folder)
     records = _load(c, domain)
-    own = _normalize(folder)
+    own = normalize_folder(folder)
     view = {"domain": domain, "folder": folder}
 
+    record = records.get(own, {})
+    ancestors = _ancestor_chain(own)[1:]
     for section in SECTIONS:
-        record = records.get(own)
-        configured = bool(record and record[section])
-        # 继承来源：不含自身的祖先链 + default
-        source, fields = _resolve_section(
-            {key: value for key, value in records.items() if key != own} if configured else records,
-            own, section)
-        if source is None:
-            source, fields = "default", []
+        configured = bool(record.get(section))
+        source, fields = _resolve_section(records, ancestors, section)
         view[section] = {
             "configured": configured,
             "fields": record[section] if configured else None,
@@ -183,7 +121,7 @@ def folder_view(c, domain, folder, display=None):
         }
 
     sort = _resolve_sort(records, own)
-    own_sort = records.get(own, {}).get("sort")
+    own_sort = record.get("sort")
     view["sort"] = {
         "configured": bool(own_sort and own_sort[0]),
         "field": own_sort[0] if own_sort and own_sort[0] else None,
@@ -231,7 +169,7 @@ def domain_put(c, domain, body):
         title = body["page_title"]
         if not isinstance(title, str) or not 1 <= len(title.strip()) <= 120:
             raise HTTPException(422, "业务域名称应为 1 到 120 个字符")
-        c.execute("INSERT INTO knowledge_domain_settings VALUES (?,?) ON CONFLICT(domain) DO UPDATE SET title=excluded.title", (domain, title.strip()))
+        set_title(c, domain, title.strip())
     for key in body:
         if key not in ("page_title", "aggregation"):
             warnings.append(f"非白名单键已忽略：{key}")
@@ -246,16 +184,14 @@ def domain_put(c, domain, body):
             depth = aggregation["folder_depth"]
             if not isinstance(depth, int) or isinstance(depth, bool) or depth < 1:
                 raise HTTPException(422, "folder_depth 须为 >=1 的整数")
-            _ensure_row(c, domain, "")
-            c.execute("UPDATE KB_FOLDER_CONFIG SET FOLDER_DEPTH=? WHERE DOMAIN=? AND FOLDER=''",
-                      (depth, domain))
+            ensure_domain(c, domain)
+            c.execute("UPDATE kb_domain_config SET folder_depth=? WHERE domain=?", (depth, domain))
         if "min_group_size" in aggregation:
             size = aggregation["min_group_size"]
             if not isinstance(size, int) or isinstance(size, bool) or size < 1:
                 raise HTTPException(422, "min_group_size 须为 >=1 的整数")
-            _ensure_row(c, domain, "")
-            c.execute("UPDATE KB_FOLDER_CONFIG SET MIN_GROUP_SIZE=? WHERE DOMAIN=? AND FOLDER=''",
-                      (size, domain))
+            ensure_domain(c, domain)
+            c.execute("UPDATE kb_domain_config SET min_group_size=? WHERE domain=?", (size, domain))
         if "default" in aggregation:
             _set_section(c, domain, "", "aggregation", _validate_fields(aggregation["default"]))
         folders = aggregation.get("folders")
@@ -263,7 +199,7 @@ def domain_put(c, domain, body):
             if not isinstance(folders, dict):
                 raise HTTPException(422, "aggregation.folders 须为对象")
             for name, fields in folders.items():
-                folder = _normalize(name)
+                folder = normalize_folder(name)
                 _require_folder(domain, folder)
                 _set_section(c, domain, folder, "aggregation", _validate_fields(fields))
     return {"status": "Saved", "domain_info": domain_view(c, domain), "warnings": warnings}
@@ -277,7 +213,7 @@ def folder_get(c, domain, folder):
 def folder_put(c, domain, folder, body):
     require_domain(c, domain)
     display = folder
-    folder = _normalize(folder)
+    folder = normalize_folder(folder)
     _require_folder(domain, folder)
     for section in SECTIONS:
         if section not in body:

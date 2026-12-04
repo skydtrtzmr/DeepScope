@@ -7,6 +7,7 @@ from contextlib import closing, contextmanager
 
 from fastapi import HTTPException
 
+from . import configuration
 from .config import load_settings
 
 DATA = load_settings().data_dir
@@ -18,21 +19,19 @@ SNAPSHOTS = DATA / "snapshots"
 def connection():
     with closing(sqlite3.connect(CONFIG_DB)) as db, db:
         db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys=ON")
         yield db
 
 
 def initialize():
     SNAPSHOTS.mkdir(parents=True, exist_ok=True)
     with connection() as db:
-        from .folders import initialize as initialize_folders
-        initialize_folders(db)
+        db.execute("BEGIN IMMEDIATE")
+        configuration.initialize(db)
         db.execute("CREATE TABLE IF NOT EXISTS publications(domain TEXT PRIMARY KEY, revision TEXT NOT NULL, generation TEXT)")
         columns = {row[1] for row in db.execute("PRAGMA table_info(publications)")}
         if "generation" not in columns:
             db.execute("ALTER TABLE publications ADD COLUMN generation TEXT")
-        db.execute("CREATE TABLE IF NOT EXISTS knowledge_graph_settings(domain TEXT PRIMARY KEY, settings TEXT NOT NULL)")
-        db.execute("CREATE TABLE IF NOT EXISTS knowledge_directory_settings(domain TEXT PRIMARY KEY, settings TEXT NOT NULL)")
-        db.execute("CREATE TABLE IF NOT EXISTS knowledge_domain_settings(domain TEXT PRIMARY KEY, title TEXT NOT NULL)")
 
 def valid_domain(domain):
     return re.fullmatch(r"[\w-]+", domain) and len(domain.encode("utf-8")) <= 248 and not Path(domain).is_reserved()
@@ -77,7 +76,7 @@ def reader(domain):
         yield db
 
 
-REGISTERED = "SELECT domain FROM publications UNION SELECT domain FROM knowledge_domain_settings"
+REGISTERED = "SELECT domain FROM publications UNION SELECT domain FROM kb_domain_config WHERE title IS NOT NULL"
 
 
 def require_domain(db, domain):

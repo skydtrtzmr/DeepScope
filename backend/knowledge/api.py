@@ -12,7 +12,8 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from . import folders
-from .storage import CONFIG_DB, domains, published_snapshot, reader
+from .configuration import ensure_domain, set_title
+from .storage import CONFIG_DB, connection, domains, published_snapshot, reader
 
 
 router = APIRouter(prefix="/api/knowledge/domains", tags=["知识库快照"])
@@ -215,7 +216,7 @@ def frontmatter_fields(frontmatter):
     return fields
 
 
-# ---- 维度配置（config.db 主从表，带 mtime 缓存）----
+# ---- 维度配置（knowledge.db，带 mtime 缓存）----
 
 _dimension_cache = {"mtime": None, "entries": {}}
 _dimension_lock = Lock()
@@ -239,7 +240,7 @@ def config_reader():
 
 
 def dimension_settings(domain, folder):
-    """目录主体的三段生效配置（聚合链 / 显示链 / 排序），config.db mtime 失效缓存。
+    """目录主体的三段生效配置（聚合链 / 显示链 / 排序），主库 mtime 失效缓存。
 
     无配置时：聚合链为空、显示链 None（属性面板全显示）、排序回落 title asc。
     """
@@ -263,14 +264,14 @@ def dimension_settings(domain, folder):
                 if c is not None:
                     view = folders.folder_view(c, domain, folder)
                     aggregation, properties, sort = view["aggregation"], view["properties"], view["sort"]
+                    params = c.execute("SELECT min_group_size FROM kb_domain_config WHERE domain=?", (domain,)).fetchone()
                     record = {
                         "aggregation": (aggregation["fields"] if aggregation["configured"]
                                         else aggregation["inherit_fields"]),
                         "properties": (properties["fields"] if properties["configured"]
                                        else properties["inherit_fields"]) or None,
                         "sort": {"field": sort["effective"], "order": sort["effective_order"]},
-                        "min_group_size": folders.domain_view(
-                            c, domain)["aggregation"]["min_group_size"] or 1,
+                        "min_group_size": params[0] if params else 1,
                     }
         except sqlite3.Error as exc:
             logger.warning("Folder dimension config unavailable for %s/%s: %s", domain, folder, exc)
@@ -358,8 +359,8 @@ def published_domains(include_names: bool = False):
 
     names = {}
     with config_reader() as db:
-        if db is not None and db.execute("SELECT 1 FROM sqlite_master WHERE name='knowledge_domain_settings'").fetchone():
-            names.update({row["domain"]: row["title"] for row in db.execute("SELECT domain,title FROM knowledge_domain_settings")})
+        if db is not None:
+            names.update({row["domain"]: row["title"] for row in db.execute("SELECT domain,title FROM kb_domain_config")})
     return [{"id": domain, "name": names.get(domain) or domain} for domain in ids]
 
 
@@ -372,11 +373,11 @@ def domain_settings(domain: str):
     with reader(domain):
         pass
     with config_reader() as db:
-        if db is not None and db.execute("SELECT 1 FROM sqlite_master WHERE name='knowledge_domain_settings'").fetchone():
-            row = db.execute("SELECT title FROM knowledge_domain_settings WHERE domain=?", (domain,)).fetchone()
-            if row:
+        if db is not None:
+            row = db.execute("SELECT title FROM kb_domain_config WHERE domain=?", (domain,)).fetchone()
+            if row and row["title"] is not None:
                 return {"title": row["title"]}
-    return {"title": next(item["name"] for item in published_domains(True) if item["id"] == domain)}
+    return {"title": domain}
 
 
 @router.put("/{domain}/domain-settings")
@@ -386,10 +387,8 @@ def save_domain_settings(domain: str, settings: KnowledgeDomainSettings):
     title = settings.title.strip()
     if not title:
         raise HTTPException(422, "业务域名称不能为空")
-    with closing(sqlite3.connect(CONFIG_DB)) as db, db:
-        db.execute("CREATE TABLE IF NOT EXISTS knowledge_domain_settings(domain TEXT PRIMARY KEY, title TEXT NOT NULL)")
-        db.execute("INSERT INTO knowledge_domain_settings VALUES (?,?) ON CONFLICT(domain) DO UPDATE SET title=excluded.title",
-                   (domain, title))
+    with connection() as db:
+        set_title(db, domain, title)
     return {"title": title}
 
 
@@ -795,9 +794,9 @@ class GraphPreferences(BaseModel):
 @router.get("/{domain}/graph-settings")
 def graph_settings(domain: str):
     with config_reader() as db:
-        if db and db.execute("SELECT 1 FROM sqlite_master WHERE name='knowledge_graph_settings'").fetchone():
-            row = db.execute("SELECT settings FROM knowledge_graph_settings WHERE domain=?", (domain,)).fetchone()
-            if row:
+        if db is not None:
+            row = db.execute("SELECT graph_settings FROM kb_domain_config WHERE domain=?", (domain,)).fetchone()
+            if row and row[0] is not None:
                 return GraphPreferences(**json.loads(row[0]))
     return GraphPreferences()
 
@@ -806,9 +805,9 @@ def graph_settings(domain: str):
 def save_graph_settings(domain: str, settings: GraphPreferences):
     with reader(domain):
         pass
-    with closing(sqlite3.connect(CONFIG_DB)) as db, db:
-        db.execute("CREATE TABLE IF NOT EXISTS knowledge_graph_settings(domain TEXT PRIMARY KEY, settings TEXT NOT NULL)")
-        db.execute("INSERT INTO knowledge_graph_settings VALUES (?,?) ON CONFLICT(domain) DO UPDATE SET settings=excluded.settings",
+    with connection() as db:
+        db.execute("""INSERT INTO kb_domain_config (domain, graph_settings) VALUES (?, ?)
+            ON CONFLICT(domain) DO UPDATE SET graph_settings=excluded.graph_settings""",
                    (domain, settings.model_dump_json()))
     return settings
 
@@ -821,12 +820,16 @@ class DirectoryChange(BaseModel):
 
 
 def directory_options(db, domain):
-    defaults = {"orders": {}, "show_files": True, "threshold": 10}
-    if db and db.execute("SELECT 1 FROM sqlite_master WHERE name='knowledge_directory_settings'").fetchone():
-        row = db.execute("SELECT settings FROM knowledge_directory_settings WHERE domain=?", (domain,)).fetchone()
-        if row:
-            defaults.update(json.loads(row[0]))
-    return defaults
+    if db is None:
+        return {"orders": {}, "show_files": True, "threshold": 10}
+    row = db.execute("SELECT show_files,related_expansion_threshold FROM kb_domain_config WHERE domain=?",
+                     (domain,)).fetchone()
+    orders = {
+        folder: json.loads(order) for folder, order in db.execute(
+            "SELECT folder,aggregation_order FROM kb_subject_config WHERE domain=? AND aggregation_order IS NOT NULL",
+            (domain,))
+    }
+    return {"orders": orders, "show_files": bool(row[0]) if row else True, "threshold": row[1] if row else 10}
 
 
 @router.get("/{domain}/directory-settings")
@@ -839,21 +842,15 @@ def directory_settings(domain: str):
 def update_directory_settings(domain: str, change: DirectoryChange):
     with reader(domain):
         pass
-    with closing(sqlite3.connect(CONFIG_DB)) as db, db:
+    with connection() as db:
         db.execute("BEGIN IMMEDIATE")
-        db.execute("CREATE TABLE IF NOT EXISTS knowledge_directory_settings(domain TEXT PRIMARY KEY, settings TEXT NOT NULL)")
-        settings = directory_options(db, domain)
-        for k in ("show_files", "threshold"):
-            if getattr(change, k) is not None:
-                settings[k] = getattr(change, k)
+        ensure_domain(db, domain)
+        db.execute("""UPDATE kb_domain_config SET show_files=coalesce(?,show_files),
+            related_expansion_threshold=coalesce(?,related_expansion_threshold) WHERE domain=?""",
+                   (change.show_files, change.threshold, domain))
         if change.scope is not None:
-            if change.order is None:
-                settings["orders"].pop(change.scope, None)
-            else:
-                settings["orders"][change.scope] = change.order
-        db.execute("INSERT INTO knowledge_directory_settings VALUES (?,?) ON CONFLICT(domain) DO UPDATE SET settings=excluded.settings",
-                   (domain, json.dumps(settings, ensure_ascii=False)))
-        return settings
+            folders.set_aggregation_order(db, domain, change.scope, change.order)
+        return directory_options(db, domain)
 
 
 class NeighborGroupQuery(BaseModel):

@@ -328,6 +328,8 @@ systemd 配置项说明见 [systemd.service](https://www.freedesktop.org/softwar
 
 相对路径以配置文件所在目录为准。`DEEPSCOPE_CONFIG` 可指定配置文件，`DEEPSCOPE_INPUT_DIR` 和 `DEEPSCOPE_DATA_DIR` 可覆盖对应目录。业务域标题、聚合、属性展示与排序通过 API 写入主 SQLite。
 
+主库的配置分为 `kb_domain_config`（业务域设置）、`kb_subject_config`（文件夹主体设置）和 `kb_dimension_config`（主体的聚合与属性字段明细）。根目录也是文件夹主体。首次以新版启动时，旧配置表会在同一事务内迁移。升级前可按上文的迁移方法备份 `data/`。原有配置接口仍可使用，其中域接口的 `aggregation.default` 映射到根目录主体。需要直接维护根目录时，可用 `/api/domain/{domain}/_folder/`。
+
 Markdown 可以用 `[下载原始报告](/assets/供应商甲/原始报告.pdf)` 和 `![现场照片](/assets/供应商甲/现场照片.png)` 引用附件，也支持 `assets/…`、`./assets/…` 和 `../assets/…`。文件 URL 支持 GET、HEAD 和 Range，追加 `?download=true` 可强制下载并保留文件名。替换同名文件无需重建快照。使用网关时，将配置的附件 URL 前缀转发给知识库服务。
 
 ### 从 Markdown 构建和发布

@@ -5,7 +5,7 @@ from fastapi import Body, FastAPI, HTTPException
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import api, builds, folders
+from . import api, builds, configuration, folders
 from .publication import publish
 from .attachments import attachment_router
 from .config import load_settings
@@ -46,7 +46,7 @@ def create_domain(domain: str, body: dict = Body(default_factory=dict)):
         db.execute("BEGIN IMMEDIATE")
         if db.execute(f"SELECT 1 FROM ({REGISTERED}) WHERE domain=?", (domain,)).fetchone():
             raise HTTPException(409, "业务域已存在")
-        db.execute("INSERT INTO knowledge_domain_settings VALUES (?,?)", (domain, title))
+        configuration.set_title(db, domain, title)
         return {"status": "Created", "domain_info": folders.domain_view(db, domain)}
 
 
@@ -56,10 +56,8 @@ def delete_domain(domain: str):
         db.execute("BEGIN IMMEDIATE")
         builds.require_idle(db, domain)
         require_domain(db, domain)
-        db.execute("DELETE FROM KB_FOLDER_CONFIG_FIELD WHERE PARENT_ID IN (SELECT ID FROM KB_FOLDER_CONFIG WHERE DOMAIN=?)", (domain,))
-        for table in ("publications", "KB_FOLDER_CONFIG", "knowledge_graph_settings",
-                      "knowledge_directory_settings", "knowledge_domain_settings"):
-            db.execute(f"DELETE FROM {table} WHERE domain=?", (domain,))
+        db.execute("DELETE FROM publications WHERE domain=?", (domain,))
+        db.execute("DELETE FROM kb_domain_config WHERE domain=?", (domain,))
     return {"status": "Deleted", "domain": domain}
 
 
@@ -72,6 +70,7 @@ def folder_config_domain_get(domain: str):
 @app.put('/api/domain/{domain}')
 def folder_config_domain_put(domain: str, body: dict = Body(...)):
     with connection() as c:
+        c.execute("BEGIN IMMEDIATE")
         return folders.domain_put(c, domain, body)
 
 
@@ -84,12 +83,14 @@ def folder_config_folder_get(domain: str, folder: str):
 @app.put('/api/domain/{domain}/_folder/{folder:path}')
 def folder_config_folder_put(domain: str, folder: str, body: dict = Body(...)):
     with connection() as c:
+        c.execute("BEGIN IMMEDIATE")
         return folders.folder_put(c, domain, folder, body)
 
 
 @app.delete("/api/domain/{domain}/_folder/{folder:path}")
 def reset_folder(domain: str, folder: str):
     with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
         return folders.folder_put(db, domain, folder, {
             "aggregation": {"fields": []}, "properties": {"fields": []}, "sort": None,
         })
