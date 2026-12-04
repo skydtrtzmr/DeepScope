@@ -12,7 +12,7 @@ import {
   address, attachmentUrl, base, fresh, knowledgePageTarget, Link, PageTitleLink, navigate, neighborsQuery, pageQuery,
   read, restoreScroll, stepHistory, useKnowledgeLinks, useLocation, type Body, type NeighborPage,
 } from './util';
-import { AggregationPanel, AggregationPreferences, useAggregation, useAggregationOrders, useSubjectColors, useRelatedExpansionThreshold } from './aggregation-preferences';
+import { AggregationPanel, AggregationPreferences, useAggregation, useAggregationOrders, useSubjectCatalog, useRelatedExpansionThreshold } from './aggregation-preferences';
 import { LOCAL_GRAPH_NODE_LABEL_FONT_SIZE, LocalGraphExplorer, type GraphSettings, type LocalGraphHierarchy } from './local-graph-explorer';
 import { DirectoryTree } from './directory-tree';
 import { FolderListing } from './folder-listing';
@@ -220,7 +220,7 @@ function Related({ domain, page, config }: { domain: string; page: Body; config?
   }
   const modal = useRef<HTMLDialogElement>(null);
   const [enlarged, enlarge] = useState(false);
-  const colors = useSubjectColors(domain);
+  const { colors, titles: subjectTitles } = useSubjectCatalog(domain);
   const query = useInfiniteQuery(neighborsQuery(domain, page.id));
   const { order, query: dims } = useAggregation(domain, page.folder_id ?? '/');
   const orders = useAggregationOrders();
@@ -269,7 +269,7 @@ function Related({ domain, page, config }: { domain: string; page: Body; config?
     function addEntity(page: Body, depth: number, parentId?: string) {
       if (seen.has(page.id)) return;
       seen.add(page.id);
-      nodes.push(pageNode(page, depth, parentId));
+      nodes.push(pageNode(page, depth, parentId, subjectTitles));
     }
     function membership(parent: string, child: string) {
       edges.push({ id: JSON.stringify(['membership', parent, child]), source: parent, target: child, kind: 'membership' });
@@ -301,7 +301,7 @@ function Related({ domain, page, config }: { domain: string; page: Body; config?
       }
     }
     return { nodes, edges, total: nodes.length, rootId: page.id };
-  }, [result.pages,paths,page,expanded,extra,query.data?.pages]);
+  }, [result.pages,paths,page,expanded,extra,query.data?.pages,subjectTitles]);
 
   function toggleGroup(node: ViewNode) {
     if (node.kind === 'group') setExpanded(current => {
@@ -325,8 +325,8 @@ function Related({ domain, page, config }: { domain: string; page: Body; config?
     const nodes = (first?.nodes ?? []).slice(0, capacity - 1);
     const ids = new Set([page.id, ...nodes.map(n => n.id)]);
     const edges = (first?.edges ?? []).filter(e => ids.has(e.source) && ids.has(e.target));
-    return entityGraph(page, [{ parent: page.id, nodes, edges }, ...result.pages.filter(p=>!!p).map(p=>({ parent:page.id,nodes:p!.nodes,edges:p!.edges })), ...extra],capacity);
-  }, [page, query.data?.pages, result.pages, extra, capacity]);
+    return entityGraph(page, [{ parent: page.id, nodes, edges }, ...result.pages.filter(p=>!!p).map(p=>({ parent:page.id,nodes:p!.nodes,edges:p!.edges })), ...extra],capacity,subjectTitles);
+  }, [page, query.data?.pages, result.pages, extra, capacity, subjectTitles]);
   const grouped = useGroups && (!!result.pages[0] || !result.error);
   const groupingPending = grouped && !result.pages[0];
   const inlineView = grouped ? view : graph.view;

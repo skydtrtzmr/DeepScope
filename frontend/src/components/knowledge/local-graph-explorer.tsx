@@ -1,4 +1,4 @@
-import { entityGraph, subjectTitle, edgeKey, type Batch } from './graph-data';
+import { entityGraph, edgeKey, type Batch } from './graph-data';
 import { GraphMembers } from './graph-members';
 import { KnowledgeGraphDetail, KnowledgeGraphLegend } from './knowledge-graph-detail';
 import { GraphWorkspace } from '../graph/graph-workspace';
@@ -69,7 +69,7 @@ export function LocalGraphExplorer({ domain, page, graph, config, groupedView, g
   const data = useMemo<GraphData>(() => ({
     nodes: view.nodes.map(n => {
       const body = graph.records.get(n.id);
-      return { id: n.id, label: n.label, category: body ? subjectTitle(body) : '聚合分类',
+      return { id: n.id, label: n.label, category: n.entity?.typeLabel ?? '聚合分类',
         style: { fill: body ? colors.get(subjectKey(body)) ?? getNodeColor(subjectKey(body)) : '#818cf8' } };
     }),
     edges: view.edges.map(e => ({ ...e, label: e.kind === 'membership' ? '聚合成员' : '引用' })),

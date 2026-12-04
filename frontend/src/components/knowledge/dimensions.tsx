@@ -7,7 +7,7 @@ import { pageNode, subjectTitle } from './graph-data';
 import { GraphWorkspace } from '../graph/graph-workspace';
 import { ExplorerCanvas } from '../graph/explorer-canvas';
 import { RelatedNodeList } from '../graph/associated-node--list';
-import { useAggregationOrders, useSubjectColors } from './aggregation-preferences';
+import { useAggregationOrders, useSubjectCatalog } from './aggregation-preferences';
 import { useGraphPreferences } from './graph-preferences';
 import { ClassificationContents } from './folder-listing';
 import type { Projection, ViewNode } from '@/types/graph-view';
@@ -15,13 +15,7 @@ import { getRelatedNodes } from '@/lib/related-nodes';
 import { selectionStates } from '@/lib/graph-presentation';
 import { getNodeColor } from '@/lib/graph-color';
 import { appendScopeBatches, scopeRelationId, takeScopeBatch, type ScopeBatch } from '@/lib/scope-graph';
-import { address, base, classificationAddress, dimensionAddress, dimensionValueQuery, neighborsQuery, pageQuery, Link, navigate, read, subjectKey, type DimensionPath, type NeighborPage, type ScopeGraphResponse } from './util';
-
-
-/** scope 转展示名：取路径最后一段（“任务/年度” → “年度”）。 */
-function scopeTitle(scope: string): string {
-  return scope.split('/').filter(Boolean).pop() ?? scope;
-}
+import { address, base, classificationAddress, dimensionAddress, dimensionValueQuery, neighborsQuery, pageQuery, Link, navigate, read, subjectKey, useFolderTitle, type DimensionPath, type NeighborPage, type ScopeGraphResponse } from './util';
 
 function combineBranches(results: UseQueryResult<ScopeGraphResponse>[]) {
   return { data: results.map(r => r.data), loading: results.some(r => r.isFetching),
@@ -31,10 +25,10 @@ function combineBranches(results: UseQueryResult<ScopeGraphResponse>[]) {
 const NODE_LIMIT = 100;
 const EMPTY_NEIGHBOR_PAGES: NeighborPage[] = [];
 
-function availableNeighbors(source: string, pages: NeighborPage[]): ScopeBatch {
+function availableNeighbors(source: string, pages: NeighborPage[], subjectTitles: ReadonlyMap<string, string>): ScopeBatch {
   return {
     source,
-    nodes: pages.flatMap(page => page.nodes.map(node => pageNode(node, 0))),
+    nodes: pages.flatMap(page => page.nodes.map(node => pageNode(node, 0, undefined, subjectTitles))),
     edges: pages.flatMap(page => page.edges.filter(edge => edge.type !== 'tag').map(({ source, target }) => ({
       source, target, id: scopeRelationId(source, target), kind: 'relation',
     }))),
@@ -45,7 +39,7 @@ function ScopeGraph({ data, domain, contextId, path, matchFirstAny, title, globa
   title: string; global?: boolean; expandedOnly?: boolean; externalOpen?: boolean; onDismiss?: () => void;
   data: ScopeGraphResponse; domain: string; contextId: string; path: DimensionPath; matchFirstAny: boolean;
 }) {
-  const colors = useSubjectColors(domain);
+  const { colors, titles: subjectTitles } = useSubjectCatalog(domain);
   const [selected, select] = useState<string | null>(null);
   const [hover, setHover] = useState<string | null>(null);
   const [filter, setFilter] = useState<string[]>([]);
@@ -91,7 +85,7 @@ function ScopeGraph({ data, domain, contextId, path, matchFirstAny, title, globa
         if (group) branches.set(id, { folder: group.folder, path: trail, parentId });
         nodes.set(id, { id, subjectGroup: group?.subject, label: group ? (group.subject ? '' : group.field + '：') + n.title + '（' + group.count + '）' : n.title,
           kind: group ? 'group' : 'entity', count: group?.count, parentId, depth, expanded: !!expanded[id],
-          entity: group ? undefined : { id, label: n.title, type: subjectKey(n), typeLabel: subjectTitle(n), properties: {} } });
+          entity: group ? undefined : { id, label: n.title, type: subjectKey(n), typeLabel: subjectTitle(n, subjectTitles), properties: {} } });
         if (parentId) {
           const key = JSON.stringify(['member', parentId, id]);
           edges.set(key, { id: key, source: parentId, target: id, kind: 'membership' });
@@ -113,14 +107,14 @@ function ScopeGraph({ data, domain, contextId, path, matchFirstAny, title, globa
     const subjects = new Map([...branches].filter(([id]) => nodes.get(id)?.subjectGroup).map(([id, branch]) => [branch.folder, id]));
     const baseView = { nodes: [...nodes.values()], edges: [...edges.values()], total: data.count, rootId: '' };
     return { view: appendScopeBatches(baseView, batches, subjects, NODE_LIMIT), branches, branchData, shown };
-  }, [data, path, expanded, children.data, batches]);
+  }, [data, path, expanded, children.data, batches, subjectTitles]);
   const selectedNode = view.nodes.find(n => n.id === selected);
   const selectedEntity = selectedNode?.kind === 'entity' ? selectedNode : undefined;
   const neighborOptions = neighborsQuery(domain, selectedEntity?.id ?? '');
   const neighbors = useInfiniteQuery({ ...neighborOptions, enabled: !!global && large && !!selectedEntity });
   const pages = neighbors.data?.pages ?? EMPTY_NEIGHBOR_PAGES;
-  const nextNeighbors = useMemo(() => selectedEntity && takeScopeBatch(view, availableNeighbors(selectedEntity.id, pages), batchSize, NODE_LIMIT),
-    [batchSize, pages, selectedEntity, view]);
+  const nextNeighbors = useMemo(() => selectedEntity && takeScopeBatch(view, availableNeighbors(selectedEntity.id, pages, subjectTitles), batchSize, NODE_LIMIT),
+    [batchSize, pages, selectedEntity, subjectTitles, view]);
   const remainingSlots = NODE_LIMIT - view.nodes.length;
   const atLimit = remainingSlots === 0;
   const nextBatchSize = Math.min(batchSize, remainingSlots);
@@ -156,7 +150,7 @@ function ScopeGraph({ data, domain, contextId, path, matchFirstAny, title, globa
       while ((batch?.nodes.length ?? 0) < nextBatchSize && more) {
         const result = await neighbors.fetchNextPage({ throwOnError: true, cancelRefetch: false });
         if (exploration.current !== operation) return;
-        batch = takeScopeBatch(view, availableNeighbors(selectedEntity.id, result.data?.pages ?? []), batchSize, NODE_LIMIT);
+        batch = takeScopeBatch(view, availableNeighbors(selectedEntity.id, result.data?.pages ?? [], subjectTitles), batchSize, NODE_LIMIT);
         more = result.hasNextPage;
       }
       if (batch?.nodes.length) {
@@ -286,6 +280,7 @@ function ScopeGraph({ data, domain, contextId, path, matchFirstAny, title, globa
 
 export function FolderScopeGraph({ domain, folderId, global = false, expandedOnly, externalOpen, onDismiss }: { expandedOnly?: boolean; externalOpen?: boolean; onDismiss?: () => void; domain: string; folderId: string; global?: boolean }) {
   const orders = useAggregationOrders();
+  const folderTitle = useFolderTitle(domain, folderId);
   const params = new URLSearchParams({ folder: folderId, graph_orders: JSON.stringify(orders) });
   const query = useQuery({
     queryKey: [global ? 'global-graph' : 'folder-graph', domain, folderId, orders],
@@ -297,7 +292,7 @@ export function FolderScopeGraph({ domain, folderId, global = false, expandedOnl
 
     {!expandedOnly && <h2 className="folder-group-title">{global ? '全局图谱' : '范围图谱'}</h2>}
     {query.error ? <p role="alert">{query.error.message}</p> : query.data && <>
-      <ScopeGraph title={global ? '全局图谱' : scopeTitle(folderId) + '的范围图谱'} {...{ global, expandedOnly, externalOpen, onDismiss }} key={JSON.stringify([domain, folderId, orders])} data={query.data} domain={domain} contextId={JSON.stringify([domain, folderId, orders])} path={[]} matchFirstAny={false} />
+      <ScopeGraph title={global ? '全局图谱' : folderTitle + '的范围图谱'} {...{ global, expandedOnly, externalOpen, onDismiss }} key={JSON.stringify([domain, folderId, orders])} data={query.data} domain={domain} contextId={JSON.stringify([domain, folderId, orders])} path={[]} matchFirstAny={false} />
     </>}
   </section>;
 }
@@ -305,12 +300,14 @@ export function FolderScopeGraph({ domain, folderId, global = false, expandedOnl
 /** 维度值页：计数 + scope 说明（含清除）+ 关系子图 + 按目录分组的实体列表。 */
 export function DimensionValue({ domain, field, value, scope, path, matchFirstAny = false }: { domain: string; field: string; value: string; scope: string; path: DimensionPath; matchFirstAny?: boolean }) {
   const orders = useAggregationOrders();
+  const folderId = scope ? '/' + scope : '/';
+  const folderTitle = useFolderTitle(domain, folderId);
   const query = useQuery(dimensionValueQuery(domain, field, value, scope, path, matchFirstAny, orders));
   const data = query.data;
   return (
     <div className="dim-value">
       {path.length > 0 && <nav className="breadcrumb" aria-label="分类路径">
-        <Link domain={domain} to={address(domain, scope ? '/' + scope : '/', true)}>{scope || '根目录'}</Link>
+        <Link domain={domain} to={address(domain, folderId, true)}>{folderTitle}</Link>
         {path.map(([key, entry], i) => <span key={i} className="breadcrumb-seg">
           <span aria-hidden="true">›</span>
           {i === path.length - 1 ? <span aria-current="page"><small>{key}</small> {entry}</span> :
@@ -329,7 +326,7 @@ export function DimensionValue({ domain, field, value, scope, path, matchFirstAn
             <span>共 {data.count} 个实体</span>
             {scope && (
               <span className="dim-scope-chip">
-                来自 {scopeTitle(scope)}
+                来自 {folderTitle}
                 <button type="button" aria-label="清除范围" onClick={() => navigate(dimensionAddress(domain, field, value))}>×</button>
               </span>
             )}
@@ -340,7 +337,7 @@ export function DimensionValue({ domain, field, value, scope, path, matchFirstAn
 
           <div className="dim-group-list">
             {path.length > 0 ? (
-              <ClassificationContents domain={domain} folderId={scope ? '/' + scope : '/'} path={path} matchFirstAny={matchFirstAny} />
+              <ClassificationContents domain={domain} folderId={folderId} path={path} matchFirstAny={matchFirstAny} />
             ) : data.groups.map(group => (
               <section className="dim-group" key={group.folder}>
                 <h3 className="dim-group-title">

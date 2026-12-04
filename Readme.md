@@ -2,12 +2,75 @@
 
 Markdown 知识库读取原稿、发布 SQLite 快照，并提供页面、搜索和图谱查询。原版通用图谱也可单独运行，使用自己的演示后端或已有图谱 API。
 
+- [服务器环境前提](#服务器环境前提)
+- [知识库部署文件清单](#知识库部署文件清单)
 - [Markdown 知识库联网安装与启动](#markdown-知识库联网安装与启动)
 - [Markdown 知识库 Linux 离线部署](#markdown-知识库-linux-离线部署)
 - [安装后启动知识库](#安装后启动知识库)
+- [Linux systemd 服务部署](#linux-systemd-服务部署)
 - [知识库配置、发布和迁移](#知识库配置发布和迁移)
 - [原版通用图谱安装与部署](#原版通用图谱安装与部署)
 - [接口设计](#接口设计) · [测试指南](#测试指南)
+
+## 服务器环境前提
+
+部署前先安装好所选版本的 Python。采用 uv 安装依赖时，也先安装好 uv。Python 和 uv 的安装作为服务器环境准备单独完成。项目的 `offline/` 只存放 Python 依赖包。
+
+先确认 Python 命令能够输出实际版本。
+
+**Windows PowerShell**
+
+```powershell
+python --version
+```
+
+如果已安装 Python 启动器，也可执行 `py --version`。需要选择版本时使用 `py -3.14`。如果 `python --version` 没有输出，先执行 `Get-Command python` 查看命令位置；若指向 WindowsApps，检查 Windows 的 Python 应用执行别名和实际 Python 安装路径。
+
+**Linux**
+
+```sh
+python3 --version
+```
+
+若本机使用 `python` 命令，则执行 `python --version`。后文中的解释器命令均按实际安装情况调整。知识库可选择 CPython 3.12 或 3.14，原版图谱演示后端要求 Python 3.14 或更高版本。
+
+使用 uv 时再检查 `uv --version`。使用 pip 时，创建虚拟环境后执行该环境的 `python -m pip --version`。第三方依赖统一按后面的安装步骤处理。
+
+## 知识库部署文件清单
+
+联网部署由服务器下载项目依赖，离线部署提前下载依赖包并复制到服务器。两种方式均先完成上面的服务器环境准备。两种方式均按下表复制到服务器的同一个 `DeepScope/` 目录，保留相对路径。下面采用在准备机完成前端构建、服务器提供页面和 API 的方式。
+
+| 复制的文件或目录 | 联网服务器 | 离线服务器 | 说明 |
+| --- | --- | --- | --- |
+| `backend/knowledge/` 整个目录 | 必需 | 必需 | 包含所有 Python 模块及 `requirements.txt` |
+| `config.json` | 必需 | 必需 | 放在部署根目录，检查监听地址及各目录路径 |
+| `frontend/dist-knowledge-base/` 整个目录 | 必需 | 必需 | 先在准备机按下节构建。含 HTML、assets 和运行时配置，实际位置与 `frontend_dir` 一致 |
+| `data/` 整个目录 | 迁移已有知识库时复制 | 迁移已有知识库时复制 | 同时包含 `knowledge.db` 和 `snapshots/`。全新部署会初始化数据目录 |
+| `input/` | 需要在服务器从 Markdown 构建时复制 | 需要在服务器从 Markdown 构建时复制 | 保留业务域子目录 |
+| `attachments/` | 使用本地附件时复制 | 使用本地附件时复制 | 实际位置按 `attachments.directory` 配置 |
+| `offline/wheels/` | 由服务器联网安装依赖 | 必需 | 按服务器平台及所选 Python 版本准备 |
+
+例如，使用已有知识库且服务器已有 Python 的部署目录为：
+
+```text
+DeepScope/
+├── config.json
+├── backend/
+│   └── knowledge/
+├── frontend/
+│   └── dist-knowledge-base/
+├── data/                         # 已有知识库
+├── input/                        # 按需
+├── attachments/                  # 按需
+└── offline/
+    └── wheels/                   # 离线安装时携带
+```
+
+联网部署时，在准备机构建前端、按表复制文件，然后在服务器的 `DeepScope/` 根目录执行[后端安装命令](#markdown-知识库联网安装与启动)，完成后按[启动步骤](#安装后启动知识库)运行。服务器直接提供已构建的前端。若选择在服务器构建前端，则先复制 `frontend/` 的源码、`public/`、HTML、`package.json`、`package-lock.json` 和构建配置，并在服务器准备 Node.js 后执行前端构建步骤。
+
+离线部署时，先在联网准备机生成前端和离线材料，按表复制文件，再执行[离线安装](#在离线服务器安装)和[启动步骤](#安装后启动知识库)。虚拟环境在目标服务器上重新创建。
+
+迁移已有知识库时，先停止源服务，再复制完整 `data/`，保持主库和快照的一致性。配置使用自定义目录时，复制对应实际目录并更新服务器配置。
 
 ## Markdown 知识库联网安装与启动
 
@@ -31,7 +94,7 @@ uv venv .venv-knowledge
 uv pip install --python .venv-knowledge -r backend/knowledge/requirements.txt
 ```
 
-`uv` 自动选择可用的 Python，缺少解释器时默认可自动下载。若本机有多个 Python，可用 `uv venv --python 3.14 .venv-knowledge` 明确选择版本。
+`uv` 选择已准备好的 Python。若本机有多个 Python，可用 `uv venv --python 3.14 .venv-knowledge` 明确选择版本。
 
 **用 Python 和 pip 安装后端（不使用 uv）**
 
@@ -55,7 +118,7 @@ python3 -m venv .venv-knowledge
 
 ## Markdown 知识库 Linux 离线部署
 
-以下以 Linux x86_64、glibc 2.17+、CPython 3.12 为示例。离线下载需要明确目标 Python 版本，选择 3.14 时按下面的版本对应表调整下载、运行时准备和创建环境命令。准备机可以是 Windows 或 Linux，下载的 Python 和 wheels 必须匹配目标服务器。ARM64、Alpine 等环境需要调整目标平台参数。
+以下以 Linux x86_64、glibc 2.17+、CPython 3.12 为示例。离线下载需要明确目标 Python 版本，选择 3.14 时按下面的版本对应表调整下载和创建环境命令。准备机可以是 Windows 或 Linux，下载的 wheels 必须匹配服务器平台及已安装的 Python。ARM64、Alpine 等环境需要调整目标平台参数。
 
 ### 在联网机器准备
 
@@ -68,36 +131,16 @@ python3 -m venv .venv-knowledge
 
    先按[服务器环境确认步骤](#确认服务器环境并填写平台参数)确认平台和目标 Python 版本，其余参数照抄。
 
-3. 如果采用 uv 安装，准备与服务器匹配的 Linux 版 `uv`。服务器已有所选版本的 Python 时，跳过 Python 运行时准备。服务器缺少 Python 时，需要额外携带适配服务器的 Linux Python 运行时。下面是在兼容目标的联网 Linux 环境中准备运行时的一种方式，Windows 准备机可使用 WSL 或容器：
-
-   ```sh
-   uv python install 3.12 --install-dir offline/python --no-bin
-   tar -czf offline/python-runtime.tar.gz -C offline python
-   ```
-
-   将生成的 `offline/python-runtime.tar.gz` 作为普通文件经 Windows 中转或复制，到了目标 Linux 再解压。Python 运行时目录可能包含符号链接和可执行权限，它们保存在 tar 包内部。上述命令应在 Linux 文件系统中执行，WSL 可使用其 home 目录。
-
-   也可直接在 Windows 上下载适配目标 Linux 的 Python 发行包，保持原压缩包完整，复制到离线服务器后按该发行包的方式解压或安装。上面的无目标参数 uv 命令会安装准备机平台的 Python，因此 Windows 原生运行得到的 Python 无法用于 Linux。
-
-4. 按原目录结构复制以下内容。`offline/wheels/` 中的 `.whl` 是普通文件，可以直接通过 Windows 复制。Linux Python 运行时使用上一步生成的 tar 包或下载的原发行包传输，随后在 Linux 上解压，避免在 Windows 上展开后复制运行时目录。
-
-   | 路径 | 用途 |
-   | --- | --- |
-   | `backend/knowledge/`、`config.json` | 后端代码、依赖清单和服务配置 |
-   | `frontend/dist-knowledge-base/` | 前端静态文件。若更改了 `frontend_dir`，使用实际配置的目录 |
-   | `offline/wheels/` | Python 依赖 |
-   | `offline/python-runtime.tar.gz` 或原 Python 发行包 | 服务器缺少所选版本的 Python 时携带，在目标 Linux 上解压或安装 |
-   | `data/` | 已有知识库的主库和全部快照 |
-   | `input/`、`attachments/` | 按需携带 Markdown 原稿和附件 |
+3. 按[知识库部署文件清单](#知识库部署文件清单)的离线服务器列复制文件。`offline/wheels/` 中的 `.whl` 是普通文件，可直接在 Windows 下载、复制到 Linux。
 
 ### 确认服务器环境并填写平台参数
 
 使用普通的 64 位 CPython 时，`--implementation cp` 和其他安装选项保持原样。需要确认平台，以及目标 Python 的主次版本。版本和 ABI 按下面的对应关系一起填写：
 
-| 目标 Python | 下载命令中的版本和 ABI | 运行时准备及离线创建环境 |
+| 服务器已安装的 Python | 下载命令中的版本和 ABI | 离线创建环境 |
 | --- | --- | --- |
-| CPython 3.12 | `--python-version 3.12 --abi cp312` | `uv python install 3.12`、`uv venv --offline --python 3.12` |
-| CPython 3.14 | `--python-version 3.14 --abi cp314` | `uv python install 3.14`、`uv venv --offline --python 3.14` |
+| CPython 3.12 | `--python-version 3.12 --abi cp312` | `uv venv --offline --python 3.12` |
+| CPython 3.14 | `--python-version 3.14 --abi cp314` | `uv venv --offline --python 3.14` |
 
 完整下载命令中，`uv run --python 3.12` 选择准备机运行 pip 的解释器，可沿用准备机已有版本。`pip download --python-version` 和 `--abi` 必须对应目标服务器。选择 3.14 时，将下文目标服务器检查命令中的 `python3.12` 换成 `python3.14` 或实际解释器路径。
 
@@ -144,7 +187,7 @@ python3 --version
 python3.12 -c 'import platform, struct, sys; print(platform.python_version()); print(sys.implementation.name); print(struct.calcsize("P") * 8)'
 ```
 
-预期依次输出所选版本的 `3.12.x` 或 `3.14.x`、`cpython`、`64`。如果找不到所选版本的解释器，按上面的第 3 步准备对应版本的运行时。如果解释器安装在其他位置，使用其完整路径。
+预期依次输出所选版本的 `3.12.x` 或 `3.14.x`、`cpython`、`64`。如果找不到所选版本的解释器，先按服务器环境准备流程安装 Python，再重新检查。如果解释器安装在其他位置，使用其完整路径。
 
 **下载提示某个依赖找不到匹配版本时，进一步确认服务器支持的平台标签。**
 
@@ -156,28 +199,15 @@ python3.12 -m pip debug --verbose
 
 在输出的 `Compatible tags` 下查找以 `cp312-cp312-` 开头的行，3.14 则查看 `cp314-cp314-`。例如 `cp312-cp312-manylinux_2_28_x86_64` 表示该服务器也接受 `manylinux_2_28_x86_64`。如果依赖只提供该基线的 wheel，可在下载命令中再加 `--platform manylinux_2_28_x86_64`。保留较旧的平台参数，可以同时下载其他依赖提供的旧基线 wheels。命令说明见 [pip debug 文档](https://pip.pypa.io/en/stable/cli/pip_debug/)。
 
-这些参数用于选择兼容的依赖包。Python 运行时也须匹配服务器，SQLite FTS5 按下面的安装步骤检查。本文示例的平台参数已显式指定，Windows 准备机可以直接下载 Linux wheels。跨平台下载的默认行为见 [pip download 文档](https://pip.pypa.io/en/stable/cli/pip_download/)。
+这些参数用于选择兼容的依赖包。服务器先完成前面的 Python 环境准备。本文示例的平台参数已显式指定，Windows 准备机可以直接下载 Linux wheels。跨平台下载的默认行为见 [pip download 文档](https://pip.pypa.io/en/stable/cli/pip_download/)。
 
 ### 在离线服务器安装
 
-在部署目录根目录执行。如果携带的是上述 `offline/python-runtime.tar.gz`，先在目标 Linux 上解压：
-
-```sh
-tar -xzf offline/python-runtime.tar.gz -C offline
-```
-
-解压后得到 `offline/python/`。使用 uv 发现其中的 Python 时，先运行：
-
-```sh
-export UV_PYTHON_INSTALL_DIR="$PWD/offline/python"
-```
-
-如果携带的是原 Python 发行包，按其安装方式准备好解释器，下面的 `uv venv` 可通过 `--python /实际路径/python3.12` 指定它。服务器原本已有所选版本的 Python 时，直接执行下面的安装命令。以下仍以 3.12 为例。
+确认服务器环境检查通过后，在部署目录根目录执行。以下以服务器已安装 Python 3.12 为例，使用 3.14 时替换版本号。
 
 ```sh
 uv venv --offline --python 3.12 .venv-knowledge
 uv pip install --offline --no-index --only-binary=:all: --find-links offline/wheels --python .venv-knowledge -r backend/knowledge/requirements.txt
-uv run --offline --no-project --directory backend --python ../.venv-knowledge python -c 'import sqlite3; sqlite3.connect(":memory:").execute("CREATE VIRTUAL TABLE t USING fts5(body)")'
 ```
 
 若服务器已安装所选版本的 Python、venv 和 pip，也可直接使用本地 wheels。确认下面 `python3` 的版本与下载 wheels 时指定的版本一致：
@@ -186,10 +216,9 @@ uv run --offline --no-project --directory backend --python ../.venv-knowledge py
 python3 --version
 python3 -m venv .venv-knowledge
 ./.venv-knowledge/bin/python -m pip install --no-index --only-binary=:all: --find-links offline/wheels -r backend/knowledge/requirements.txt
-./.venv-knowledge/bin/python -c 'import sqlite3; sqlite3.connect(":memory:").execute("CREATE VIRTUAL TABLE t USING fts5(body)")'
 ```
 
-两种安装方式都只使用本地 wheels，最后一条命令验证 SQLite 全文检索所需的 FTS5。离线服务器直接使用前端产物，无需安装 Node.js。上线前核对 `config.json` 中的目录和监听地址。
+两种安装方式都只使用本地 wheels。离线服务器直接使用前端产物，无需安装 Node.js。上线前核对 `config.json` 中的目录和监听地址。
 
 ## 安装后启动知识库
 
@@ -216,6 +245,74 @@ cd backend
 ```
 
 启动后打开 [DeepScope 知识库](http://127.0.0.1:9766/) 或 [API 文档](http://127.0.0.1:9766/docs)。远程访问时换成部署服务器的域名或 IP，端口以 `listen_addr` 为准。
+
+## Linux systemd 服务部署
+
+联网和离线安装完成后，使用同一份服务配置。以下示例将项目部署在 `/opt/DeepScope`，用现有的普通部署用户运行。根据实际情况修改部署路径，确保该用户能读取代码、配置、前端和原稿，能写入 `config.json` 中配置的 `data_dir` 及其内容，使用附件时也能读取附件目录。虚拟环境须在目标服务器创建，且运行用户能访问其 Python 解释器。
+
+先以部署用户在终端确认启动正常，测试完成后按 Ctrl+C 退出：
+
+```sh
+cd /opt/DeepScope/backend
+/opt/DeepScope/.venv-knowledge/bin/python -m knowledge
+```
+
+仍以该普通用户执行以下命令，创建 `/etc/systemd/system/deepscope.service`。其中 `$(id -un)` 会写入当前用户名，部署目录使用实际绝对路径。
+
+```sh
+sudo tee /etc/systemd/system/deepscope.service > /dev/null <<EOF
+[Unit]
+Description=DeepScope Knowledge Service
+After=network.target
+
+[Service]
+Type=simple
+User=$(id -un)
+WorkingDirectory=/opt/DeepScope/backend
+Environment=DEEPSCOPE_CONFIG=/opt/DeepScope/config.json
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/DeepScope/.venv-knowledge/bin/python -m knowledge
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
+EOF
+```
+
+服务直接使用已经装好依赖的虚拟环境 Python。uv 和 pip 创建的环境均可使用这份配置。单个服务进程同时提供知识库 API 和构建后的前端。
+
+**加载配置、设置开机启动并立即启动**
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now deepscope.service
+sudo systemctl status deepscope.service --no-pager
+curl --fail http://127.0.0.1:9766/api/knowledge/domains
+```
+
+端口按 `config.json` 的 `listen_addr` 调整。状态应为 `active (running)`，接口检查应返回业务域 JSON。
+
+**查看日志和管理服务**
+
+```sh
+sudo journalctl -u deepscope.service -n 100 --no-pager
+sudo journalctl -u deepscope.service -f
+sudo systemctl restart deepscope.service
+sudo systemctl stop deepscope.service
+```
+
+这些命令按需分别执行。实时日志使用 Ctrl+C 退出。启动失败时先查看 `status` 和日志，核对 Python 路径、工作目录、配置、读写权限和端口占用。停止服务并取消开机启动可执行 `sudo systemctl disable --now deepscope.service`。
+
+**更新部署**
+
+先执行 `sudo systemctl stop deepscope.service`，更新后端和前端文件，保留已有配置及数据。依赖变化时，按联网或离线安装步骤更新同一个虚拟环境。完成后执行 `sudo systemctl start deepscope.service`，再次检查状态和接口。修改了 service 文件时，先执行 `sudo systemctl daemon-reload` 再启动。
+
+如需把原版图谱演示后端也注册为独立服务，使用 `/etc/systemd/system/deepscope-graph.service`，沿用上面的配置，将 `Description` 改为图谱服务说明，`ExecStart` 改为 `/opt/DeepScope/backend/.venv/bin/python /opt/DeepScope/backend/server.py --port 8002`。`WorkingDirectory` 仍为 `/opt/DeepScope/backend`，环境须提前安装演示后端依赖。对应管理命令中的服务名也改为 `deepscope-graph.service`。
+
+systemd 配置项说明见 [systemd.service](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html) 和 [systemd.exec](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html)。
 
 ## 知识库配置、发布和迁移
 
@@ -277,10 +374,26 @@ curl --fail-with-body -X PUT -H "Content-Type: application/octet-stream" --data-
 也可单独运行构建器，将快照输出到指定目录：
 
 ```sh
-uv run --offline --no-project --directory backend --python ../.venv-knowledge python -m knowledge.builder ../input/wte-train ../offline/deepscope-export
+uv run --offline --no-project --directory backend --python ../.venv-knowledge python -m knowledge.builder ../input/wte-train ../exports/deepscope-export
 ```
 
 ## 原版通用图谱安装与部署
+
+### 通用图谱部署文件清单
+
+前端对接已有图谱 API 时，将 `frontend/dist/` 整个目录复制到静态服务器，并修改其中的 `app-config.json`。联网和离线服务器使用相同的前端文件。
+
+如果同时部署本仓库的演示后端，按以下清单保留相对路径复制：
+
+| 复制的文件或目录 | 联网服务器 | 离线服务器 |
+| --- | --- | --- |
+| `frontend/dist/` | 必需，先在准备机构建 | 必需，先在准备机构建 |
+| `backend/server.py`、`backend/demo/` 整个目录 | 演示后端必需 | 演示后端必需 |
+| `backend/pyproject.toml`、`backend/uv.lock` | 演示后端安装依赖时使用 | 作为演示后端的依赖版本依据 |
+| `backend/*.db` 中要展示的业务域数据库 | 演示后端按需复制，每个数据库文件名对应一个域 | 相同 |
+| 演示后端的离线依赖包 | 由服务器联网安装依赖 | 提前准备并携带，版本按 `backend/uv.lock` 导出，wheels 匹配服务器平台和 Python 3.14 |
+
+演示后端的依赖包括 PyJWT。知识库的 `backend/knowledge/requirements.txt` 及其 wheels 适用于知识库服务，演示后端按自己的锁文件准备。安装完成后使用本节的启动命令。Nginx 部署时按[nginx示例](./nginx示例)设置前端目录及 API 代理。
 
 ### 本地开发和预览
 

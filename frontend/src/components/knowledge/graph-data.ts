@@ -1,27 +1,28 @@
 import type { Projection, ViewNode } from '@/types/graph-view';
 import { subjectKey, type NeighborPage, type NeighborNode } from './util';
 
-export function subjectTitle(page: Parameters<typeof subjectKey>[0]) {
-  return page.subject?.title ?? ({ tag: '标签', virtual: '未生成页面', entity: '其他关联', '/': '根目录' }[subjectKey(page)] ?? subjectKey(page).replace(/^\//, ''));
+export function subjectTitle(page: Parameters<typeof subjectKey>[0], titles?: ReadonlyMap<string, string>) {
+  const key = subjectKey(page);
+  return titles?.get(key) || page.subject?.title || ({ tag: '标签', virtual: '未生成页面', '/': '根目录' }[key] ?? '其他关联');
 }
 
-export function pageNode(page: NeighborNode, depth: number, parentId?: string): ViewNode {
+export function pageNode(page: NeighborNode, depth: number, parentId?: string, subjectTitles?: ReadonlyMap<string, string>): ViewNode {
   return { id: page.id, label: page.title, kind: parentId ? 'entity' : 'anchor', depth, parentId,
-    entity: { id: page.id, label: page.title, type: subjectKey(page), typeLabel: subjectTitle(page), properties: {} } };
+    entity: { id: page.id, label: page.title, type: subjectKey(page), typeLabel: subjectTitle(page, subjectTitles), properties: {} } };
 }
 
 export type Edge = NeighborPage['edges'][number];
 export const edgeKey = (e: Edge) => JSON.stringify([e.source, e.target, e.type]);
 export type Batch = { parent: string; nodes: NeighborNode[]; edges: Edge[] };
 
-export function entityGraph(root: NeighborNode, batches: Batch[], capacity = Infinity) {
+export function entityGraph(root: NeighborNode, batches: Batch[], capacity = Infinity, subjectTitles?: ReadonlyMap<string, string>) {
   const records = new Map([[root.id, root]]);
   const nodes = new Map<string, ViewNode>();
   const edges = new Map<string, Projection['edges'][number]>();
   function add(page: NeighborNode, parentId?: string) {
     if (nodes.has(page.id) || nodes.size >= capacity) return;
     records.set(page.id, page);
-    nodes.set(page.id, pageNode(page, parentId ? (nodes.get(parentId)?.depth ?? 0) + 1 : 0, parentId));
+    nodes.set(page.id, pageNode(page, parentId ? (nodes.get(parentId)?.depth ?? 0) + 1 : 0, parentId, subjectTitles));
   }
   add(root);
   for (const batch of batches) {

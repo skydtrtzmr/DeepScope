@@ -1,7 +1,15 @@
 import { useId, useState } from 'react';
 import { ChevronRight, FileText, Folder, Layers } from 'lucide-react';
-import { address, classificationAddress, Link, useChildren, type DimensionPath } from './util';
+import { address, classificationAddress, Link, useChildren, useFolderTitle, type DimensionPath } from './util';
 import { useAggregation } from './aggregation-preferences';
+
+function FolderBreadcrumb({ domain, id, current }: { domain: string; id: string; current: boolean }) {
+  const title = useFolderTitle(domain, id);
+  return <span className="breadcrumb-seg">
+    <ChevronRight size={13} />
+    <Link domain={domain} to={address(domain, id, true)} aria-current={current ? 'page' : undefined}>{title}</Link>
+  </span>;
+}
 
 export function FolderListing({ domain, folderId }: { domain: string; folderId: string }) {
   const { order, query } = useAggregation(domain, folderId);
@@ -12,14 +20,9 @@ export function FolderListing({ domain, folderId }: { domain: string; folderId: 
       {segments.length > 0 && (
         <nav className="breadcrumb" aria-label="面包屑">
           <Link domain={domain} to={address(domain, '/', true)}>首页</Link>
-          {segments.map((seg, i) => {
+          {segments.map((_, i) => {
             const id = '/' + segments.slice(0, i + 1).join('/');
-            return (
-              <span className="breadcrumb-seg" key={id}>
-                <ChevronRight size={13} />
-                <Link domain={domain} to={address(domain, id, true)} aria-current={i === segments.length - 1 ? 'page' : undefined}>{seg}</Link>
-              </span>
-            );
+            return <FolderBreadcrumb key={id} domain={domain} id={id} current={i === segments.length - 1} />;
           })}
         </nav>
       )}

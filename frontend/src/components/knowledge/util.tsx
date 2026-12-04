@@ -185,6 +185,12 @@ export function pageQuery(domain: string, folder: boolean, id: string) {
   };
 }
 
+export function useFolderTitle(domain: string, folderId: string) {
+  const query = useQuery({ ...pageQuery(domain, true, folderId), enabled: folderId !== '/' });
+  if (folderId === '/') return '根目录';
+  return query.data?.title || '目录';
+}
+
 export function neighborsQuery(domain: string, id: string) {
   return {
     queryKey: ['snapshot-neighbors', domain, id], initialPageParam: 0, staleTime: fresh,

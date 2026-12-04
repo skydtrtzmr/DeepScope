@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useRef, useMemo, useState, type R
 import { ArrowDown, ArrowUp, SlidersHorizontal } from 'lucide-react';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
 import { buildCategoryColorMap } from '@/lib/graph-color';
-import { base, read, dimensionsQuery, useChildren } from './util';
+import { base, read, dimensionsQuery, useChildren, useFolderTitle } from './util';
 
 const DEFAULT_EXPANSION_THRESHOLD = '10';
 
@@ -57,11 +57,14 @@ export function useAggregation(domain: string, folder: string, enabled = true) {
   return { allowed, order, query, save: (next?: string[]) => save(scope, next) };
 }
 
-export function useSubjectColors(domain: string) {
+export function useSubjectCatalog(domain: string) {
   const { order } = useAggregation(domain, '/');
   const directory = useChildren(domain, '/', order);
   const folders = directory.data?.pages[0]?.folders;
-  return useMemo(() => buildCategoryColorMap((folders ?? []).map(f => f.id)), [folders]);
+  return useMemo(() => ({
+    colors: buildCategoryColorMap((folders ?? []).map(folder => folder.id)),
+    titles: new Map((folders ?? []).map(folder => [folder.id, folder.title])),
+  }), [folders]);
 }
 
 export function AggregationPanel({ domain, folder }: { domain: string; folder: string }) {
@@ -69,6 +72,7 @@ export function AggregationPanel({ domain, folder }: { domain: string; folder: s
   const { showFiles, setShowFiles } = useDirectoryVisibility();
   const { relatedThreshold, setRelatedThreshold } = useContext(Preferences);
   const { allowed, order, query, save } = useAggregation(domain, folder);
+  const folderTitle = useFolderTitle(domain, folder);
   useEffect(() => {
     const closeOutside = (event: PointerEvent) => {
       if (panel.current?.open && !panel.current.contains(event.target as Node)) panel.current.open = false;
@@ -96,7 +100,7 @@ export function AggregationPanel({ domain, folder }: { domain: string; folder: s
     <div className="knowledge-aggregation-options">
       <div className="aggregation-panel-title">
         <strong>聚合维度</strong>
-        <span title={folder}>{folder === '/' ? '根目录' : folder.split('/').pop()}</span>
+        <span title={folderTitle}>{folderTitle}</span>
       </div>
       {query.error ? <p role="alert">{query.error.message}</p> : query.isPending ? <p>正在加载维度…</p> :
         allowed.length === 0 ? <p>工作台尚未配置可用维度。</p> : <>
