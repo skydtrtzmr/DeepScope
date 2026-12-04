@@ -365,6 +365,21 @@ export function knowledgePageTarget(href: string) {
   if (domain && pageId) return { domain, pageId };
 }
 
+export function useDimensionValueLabel(domain: string, folder: string, value: string) {
+  const { link } = useKnowledgeLinks(domain, folder);
+  const wikiLink = /^\[\[([^\[\]|]+)(?:\|([^\[\]]*))?\]\]$/.exec(value.trim());
+  const href = wikiLink?.[1].trim();
+  const fallback = wikiLink?.[2]?.trim() || href || value;
+  let target;
+  if (href) {
+    try {
+      target = knowledgePageTarget(href) ?? knowledgePageTarget(link(href));
+    } catch { /* Fall back to the label for malformed targets. */ }
+  }
+  const page = useQuery({ ...pageQuery(target?.domain ?? domain, false, target?.pageId ?? ''), enabled: !!target, retry: false });
+  return page.data?.title?.trim() || fallback;
+}
+
 export function PageTitleLink({ domain, to, pageId, label, readOnly = false, id }: { domain: string; to: string; pageId: string; label: string; readOnly?: boolean; id?: string }) {
   const page = useQuery({ ...pageQuery(domain, false, pageId), retry: false });
   const title = page.data?.title?.trim() || label;

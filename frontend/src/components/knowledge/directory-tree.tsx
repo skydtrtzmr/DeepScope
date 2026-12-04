@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight, FileText, Folder, Layers } from 'lucide-react';
-import { address, classificationAddress, Link, useChildren, type DimensionPath, type Folder as FolderNode, type Page } from './util';
+import { address, classificationAddress, Link, useChildren, useDimensionValueLabel, type DimensionPath, type Folder as FolderNode, type Page } from './util';
 
 import { useAggregation, useDirectoryVisibility } from './aggregation-preferences';
 
@@ -94,14 +94,15 @@ function GroupBranch({ domain, folder, order, branch, count, depth, activePage, 
   useEffect(() => { if (revealChild) setOpen(true); }, [revealChild]);
   const children = useChildren(domain, folder, order, branch, open);
   const data = children.data?.pages[0];
+  const label = useDimensionValueLabel(domain, folder, branch[branch.length - 1]);
   return <>
     <div className="dir-row dir-group-row" style={{ paddingLeft: depth * 14 }}>
-      <button type="button" className="dir-chevron" aria-label={(open ? '收起 ' : '展开 ') + branch[branch.length - 1]} aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button type="button" className="dir-chevron" aria-label={(open ? '收起 ' : '展开 ') + label} aria-expanded={open} onClick={() => setOpen(!open)}>
         <ChevronRight size={15} className={open ? 'dir-chevron-open' : undefined} />
       </button>
       <Link domain={domain} to={classificationAddress(domain, folder, path)} className="dir-link dir-row-link" aria-current={current ? 'page' : undefined}>
         <Layers className="dir-icon dir-group-icon" size={14} aria-hidden="true" />
-        <span>{order[branch.length - 1]}：{branch[branch.length - 1]}</span>
+        <span>{order[branch.length - 1]}：{label}</span>
         <span className="dir-group-count" aria-label={count + ' 个条目'}>{count}</span>
       </Link>
     </div>

@@ -15,7 +15,7 @@ import { getRelatedNodes } from '@/lib/related-nodes';
 import { selectionStates } from '@/lib/graph-presentation';
 import { getNodeColor } from '@/lib/graph-color';
 import { appendScopeBatches, scopeRelationId, takeScopeBatch, type ScopeBatch } from '@/lib/scope-graph';
-import { address, base, classificationAddress, dimensionAddress, dimensionValueQuery, neighborsQuery, pageQuery, Link, navigate, read, subjectKey, useFolderTitle, type DimensionPath, type NeighborPage, type ScopeGraphResponse } from './util';
+import { address, base, classificationAddress, dimensionAddress, dimensionValueQuery, neighborsQuery, pageQuery, Link, navigate, read, subjectKey, useDimensionValueLabel, useFolderTitle, type DimensionPath, type NeighborPage, type ScopeGraphResponse } from './util';
 
 function combineBranches(results: UseQueryResult<ScopeGraphResponse>[]) {
   return { data: results.map(r => r.data), loading: results.some(r => r.isFetching),
@@ -317,10 +317,15 @@ export function FolderScopeGraph({ domain, folderId, global = false, expandedOnl
 }
 
 /** 维度值页：计数 + scope 说明（含清除）+ 关系子图 + 按目录分组的实体列表。 */
+function BreadcrumbValue({ domain, folder, value }: { domain: string; folder: string; value: string }) {
+  return useDimensionValueLabel(domain, folder, value);
+}
+
 export function DimensionValue({ domain, field, value, scope, path, matchFirstAny = false }: { domain: string; field: string; value: string; scope: string; path: DimensionPath; matchFirstAny?: boolean }) {
   const orders = useAggregationOrders();
   const folderId = scope ? '/' + scope : '/';
   const folderTitle = useFolderTitle(domain, folderId);
+  const label = useDimensionValueLabel(domain, folderId, value);
   const query = useQuery(dimensionValueQuery(domain, field, value, scope, path, matchFirstAny, orders));
   const data = query.data;
   return (
@@ -329,12 +334,12 @@ export function DimensionValue({ domain, field, value, scope, path, matchFirstAn
         <Link domain={domain} to={address(domain, folderId, true)}>{folderTitle}</Link>
         {path.map(([key, entry], i) => <span key={i} className="breadcrumb-seg">
           <span aria-hidden="true">›</span>
-          {i === path.length - 1 ? <span aria-current="page"><small>{key}</small> {entry}</span> :
-            <Link domain={domain} to={classificationAddress(domain, scope, path.slice(0, i + 1), matchFirstAny)}><small>{key}</small> {entry}</Link>}
+          {i === path.length - 1 ? <span aria-current="page"><small>{key}</small> {label}</span> :
+            <Link domain={domain} to={classificationAddress(domain, scope, path.slice(0, i + 1), matchFirstAny)}><small>{key}</small> <BreadcrumbValue domain={domain} folder={folderId} value={entry} /></Link>}
         </span>)}
       </nav>}
       <h1 className="page-title">
-        {value}
+        {label}
         <span className="dim-field-badge">{field}</span>
       </h1>
       {query.error ? <p role="alert">{(query.error as Error).message}</p> : !data ? (
@@ -351,7 +356,7 @@ export function DimensionValue({ domain, field, value, scope, path, matchFirstAn
             )}
           </div>
 
-          <ScopeGraph title={value + '的范围图谱'} key={JSON.stringify([domain, scope, field, value, path, orders])} data={data} domain={domain} contextId={JSON.stringify([domain, field, value, scope, path, orders])}
+          <ScopeGraph title={label + '的范围图谱'} key={JSON.stringify([domain, scope, field, value, path, orders])} data={data} domain={domain} contextId={JSON.stringify([domain, field, value, scope, path, orders])}
             path={path.length ? path : [[field, value]]} matchFirstAny={!path.length || matchFirstAny} />
 
           <div className="dim-group-list">
