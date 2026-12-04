@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useInfiniteQuery, useQueries, useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { Network, X } from 'lucide-react';
-import { GraphMembers, nodeName } from './graph-members';
+import { GraphMembers } from './graph-members';
+import { KnowledgeGraphDetail, KnowledgeGraphLegend } from './knowledge-graph-detail';
 import { pageNode, subjectTitle } from './graph-data';
 import { GraphWorkspace } from '../graph/graph-workspace';
 import { ExplorerCanvas } from '../graph/explorer-canvas';
-import { EntityDetail } from '../graph/entity-detail';
 import { RelatedNodeList } from '../graph/associated-node--list';
 import { useAggregationOrders, useSubjectColors } from './aggregation-preferences';
 import { useGraphPreferences } from './graph-preferences';
@@ -236,8 +236,6 @@ function ScopeGraph({ data, domain, contextId, path, matchFirstAny, title, globa
     : data.subgraph.truncated ? `初始画布展示前 ${data.subgraph.nodes.length} 个节点。` : '';
   const counts = `${view.nodes.length} 个节点，${view.edges.length} 条连线`;
   const detail = useQuery({ ...pageQuery(domain, false, selectedEntity?.id ?? ''), enabled: large && !!selectedEntity });
-  const fields = (detail.data?.display_fields ?? Object.keys(detail.data?.frontmatter ?? {}))
-    .filter(field => field !== 'title' && detail.data?.frontmatter?.[field] != null);
   const directPeers = new Set(traversal.edges.flatMap(edge => edge.source === selected ? [edge.target] : edge.target === selected ? [edge.source] : []));
   const toggleButton = selectedNode && branch && <button disabled={!selectedNode.expanded && expansionDisabled}
     onClick={() => toggle(selectedNode)}>{selectedNode.expanded ? '收起分类' : '展开分类'}</button>;
@@ -248,11 +246,9 @@ function ScopeGraph({ data, domain, contextId, path, matchFirstAny, title, globa
       <button disabled={busy || neighbors.isFetching || !(nextNeighbors?.nodes.length || (!atLimit && neighbors.hasNextPage))}
         onClick={() => void explore()}>{exploring ? '正在探索…' : '探索更多'}</button>
       {neighbors.isError && !neighbors.data && <button onClick={() => void neighbors.refetch()}>重试</button>}
-      <small>已载入 {directPeers.size} / {pages[0]?.total ?? '…'}</small>
     </>}
-    <Link domain={domain} to={nodeAddress(selectedNode)} onClickCapture={event => {
-      if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) dialog.current?.close();
-    }}>打开详情</Link>
+    <Link domain={domain} to={nodeAddress(selectedNode)}>打开详情</Link>
+    {global && selectedEntity && <small>已载入 {directPeers.size} / {pages[0]?.total ?? '…'}</small>}
     {selectedSubgraph && <small>已展开 {visibleMembers} / {selectedSubgraph.nodes.length}</small>}
   </div>;
   return <>
@@ -267,13 +263,11 @@ function ScopeGraph({ data, domain, contextId, path, matchFirstAny, title, globa
           <span role={errorMessage ? 'alert' : 'status'} title={errorMessage || graphMessage || undefined}>{counts}{(errorMessage || graphMessage) && ` · ${errorMessage || graphMessage}`}</span>
           <button onClick={reset}>重置图谱</button>
         </div>
-        <GraphWorkspace canvas={canvas} actions={actions} detail={selectedEntity ? <>
-          <EntityDetail key={selectedEntity.id} node={{ id: selectedEntity.id, label: selectedEntity.label, category: selectedEntity.entity?.typeLabel, data: detail.data?.frontmatter }}
-            color={colors.get(selectedEntity.entity?.type ?? '')} directNeighborCount={pages[0]?.total ?? directPeers.size} />
-          {fields.length > 0 && <details><summary>属性</summary><dl>{fields.map(field => <div key={field} className="local-graph-field"><dt>{field}</dt><dd>{String(detail.data?.frontmatter?.[field])}</dd></div>)}</dl></details>}
-          {detail.error && <p role="alert">{detail.error.message}</p>}
-        </> : selectedNode ? <h3><span className="local-graph-dot" style={{ backgroundColor: getNodeColor(nodeName(selectedNode)) }} />{nodeName(selectedNode)} <small>{selectedNode.count} 个实体</small></h3>
-          : <p>选择节点，查看属性和关联范围。</p>}
+        <GraphWorkspace canvas={canvas}
+          legend={<KnowledgeGraphLegend categories={categories} grouped={branches.size > 0} />}
+          detail={selectedNode ? <KnowledgeGraphDetail node={selectedNode} domain={domain} page={detail.data}
+            color={colors.get(selectedNode.entity?.type ?? '')} directNeighborCount={pages[0]?.total ?? directPeers.size}
+            actions={actions} close={() => dialog.current?.close()} error={detail.error} /> : <p>选择节点，查看属性和关联范围。</p>}
           related={selectedNode?.kind === 'group' ? <GraphMembers view={view} node={selectedNode} select={choose} hover={setHover} highlighted={hover} colors={colors} /> : selectedEntity &&
             <RelatedNodeList relatedNodes={range ? range.relatedNodes : []} selectedNodeId={selectedEntity.id} highlightedNodeId={hover}
               selectNode={choose} highlightNode={setHover} categoryFilter={filter} setCategoryFilter={setFilter}

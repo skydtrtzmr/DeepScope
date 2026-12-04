@@ -1,7 +1,7 @@
 import { entityGraph, subjectTitle, edgeKey, type Batch } from './graph-data';
-import { GraphMembers, nodeName } from './graph-members';
+import { GraphMembers } from './graph-members';
+import { KnowledgeGraphDetail, KnowledgeGraphLegend } from './knowledge-graph-detail';
 import { GraphWorkspace } from '../graph/graph-workspace';
-import { EntityDetail } from '../graph/entity-detail';
 import { selectionStates } from '@/lib/graph-presentation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
@@ -23,10 +23,6 @@ export type GraphSettings = {
 };
 
 export type LocalGraphHierarchy = 'compact' | 'full';
-
-function Dot({ node, colors }: { node: ViewNode; colors: Map<string, string> }) {
-  return <span aria-hidden="true" className="local-graph-dot" style={{ backgroundColor: node.kind === 'group' ? '#818cf8' : colors.get(node.entity?.type ?? '') ?? getNodeColor(node.entity?.type) }} />;
-}
 
 export const LOCAL_GRAPH_NODE_LABEL_FONT_SIZE = 14;
 
@@ -85,12 +81,10 @@ export function LocalGraphExplorer({ domain, page, graph, config, groupedView, g
   }, [selected, data, graph.view, view]);
   const range = useMemo(() => selected ? getRelatedNodes(traversal, selected.id, selected.kind === 'group' ? Infinity : limit, selected.kind === 'group' ? 1 : depth) : null,
     [traversal, selected, limit, depth]);
-  const colorsByName = useMemo(() => new Map(data.nodes.map(n => [n.category!, n.style!.fill!])), [data]);
+  const colorsByName = useMemo(() => new Map(data.nodes.filter(n => graph.records.has(n.id)).map(n => [n.category!, n.style!.fill!])), [data, graph.records]);
   const categories = useMemo(() => [...colorsByName.keys()].sort((a,b) => a.localeCompare(b,'zh')), [colorsByName]);
   const elementStates = useMemo(() => selectionStates(data, selected?.id ?? null, hover,
     range?.visibleData ?? null, range?.treeEdgeIds, filter), [data, selected, hover, range, filter]);
-  const fm = detail.data?.frontmatter;
-  const fields = (detail.data?.display_fields ?? Object.keys(fm ?? {})).filter(f => f !== 'title' && fm?.[f] != null);
   async function explore() {
     if (!target || busy.current || graph.records.size >= capacity) return;
     busy.current = true;
@@ -110,10 +104,20 @@ export function LocalGraphExplorer({ domain, page, graph, config, groupedView, g
       if (active.current) setExpanding(false);
     }
   }
-  function category(n: ViewNode) {
-    const body = graph.records.get(n.id);
-    return body ? subjectTitle(body) : '聚合分类';
-  }
+  const directCount = neighbors.data?.pages[0]?.total ?? '…';
+  const actions = <div className="local-graph-actions">
+    {selected?.kind === 'group' ? <>
+      <button onClick={() => toggleGroup(selected)}>{selected.expanded ? '收起分类' : '展开分类'}</button>
+      {selected.expanded && moreGroups && <button onClick={moreGroups.load}>{moreGroups.label}</button>}
+    </> : <>
+      {grouped && target?.id === page.id && moreGroups && <button onClick={moreGroups.load}>{moreGroups.label}</button>}
+      <button disabled={!targetRecord || expanding || neighbors.isFetching || !(pending || neighbors.hasNextPage) || graph.records.size >= capacity}
+        onClick={() => void explore()}>{expanding ? '正在加载…' : '探索更多'}</button>
+      {record && record.id !== page.id && <Link domain={domain} to={address(domain, record.id)}>打开详情</Link>}
+      {targetRecord && <small>已载入 {new Set(graph.view.edges.flatMap(e => e.source === targetRecord.id ? [e.target] : e.target === targetRecord.id ? [e.source] : [])).size} / {directCount}</small>}
+    </>}
+    {expandMessage && <small role="status">{expandMessage}</small>}
+  </div>;
   return <>
     <div className="local-graph-heading">
       <Network size={19} aria-hidden="true" /><h2>{page.title}的关联图谱</h2>
@@ -143,35 +147,12 @@ export function LocalGraphExplorer({ domain, page, graph, config, groupedView, g
       }}>上一节点</button>
       <button onClick={() => choose(page.id, false)}><Crosshair size={15} />选中中心节点</button>
     </div>
-    <GraphWorkspace actions={!groupingPending && <div className="local-graph-actions">
-
-      {selected?.kind === 'group' ? <>
-        <button onClick={()=>toggleGroup(selected)}>{selected.expanded ? '收起分类':'展开分类'}</button>
-        {selected.expanded && moreGroups && <button onClick={moreGroups.load}>{moreGroups.label}</button>}
-      </> : <>
-        {grouped && target?.id === page.id && moreGroups && <button onClick={moreGroups.load}>{moreGroups.label}</button>}
-        <button disabled={!targetRecord || expanding || neighbors.isFetching || !(pending || neighbors.hasNextPage) || graph.records.size >= capacity}
-          onClick={()=>void explore()}>{expanding ? '正在加载…' : '探索更多'}</button>
-        {targetRecord && <small>已载入 {new Set(graph.view.edges.flatMap(e=>e.source===targetRecord.id?[e.target]:e.target===targetRecord.id?[e.source]:[])).size} / {neighbors.data?.pages[0]?.total ?? '…'}</small>}
-        {record && record.id!==page.id && <Link domain={domain} to={address(domain,record.id)}>打开详情</Link>}
-      </>}
-      {expandMessage && <small role="status">{expandMessage}</small>}
-    </div>} canvas={!groupingPending && <ExplorerCanvas categoryColors={colors} frameBeforeEntry controls nodeLabelFontSize={LOCAL_GRAPH_NODE_LABEL_FONT_SIZE} view={view} contextId={page.id}
+    <GraphWorkspace canvas={!groupingPending && <ExplorerCanvas categoryColors={colors} frameBeforeEntry controls nodeLabelFontSize={LOCAL_GRAPH_NODE_LABEL_FONT_SIZE} view={view} contextId={page.id}
         display={config?.display} elementStates={elementStates} trackSelection={tracking} selectedId={selected?.id ?? null} onHover={setHover} onSelect={n => choose(n.id)} onClear={() => choose(null)} onToggle={toggleGroup} onOpen={n => { close(); navigate(address(domain, n.id)); }} />}
-      legend={<ul className="local-graph-legend" aria-label="主体图例">{[...colorsByName].map(([label, color]) =>
-          <li key={label}><span className="local-graph-dot" style={{ backgroundColor: color }} />{label}</li>)}</ul>}
-      detail={!groupingPending && <>
-          {selected ? <>
-            {record ? <EntityDetail key={record.id} node={{ id: record.id, label: selected.label, category: category(selected), data: fm }}
-              color={colors.get(subjectKey(record))} directNeighborCount={neighbors.data?.pages[0]?.total ?? '…'} />
-              : <h3><Dot colors={colors} node={selected} />{nodeName(selected)} <small>{selected.count} 个实体</small></h3>}
-            {record && <details><summary>属性</summary><dl>
-              {fields.map(f => <div className="local-graph-field" key={f}><dt>{f}</dt><dd>{Array.isArray(fm![f]) ? (fm![f] as unknown[]).join('、') : typeof fm![f] === 'object' ? JSON.stringify(fm![f]) : String(fm![f])}</dd></div>)}
-            </dl></details>}
-            {detail.error && record && <p role="alert">{detail.error.message}</p>}
-
-          </> : <p>选择节点，查看属性和关联范围。</p>}
-        </>}
+      legend={<KnowledgeGraphLegend categories={colorsByName} grouped={view.nodes.some(node => node.kind === 'group')} />}
+      detail={!groupingPending && (selected ? <KnowledgeGraphDetail node={selected} domain={domain} page={detail.data}
+        color={record && colors.get(subjectKey(record))} directNeighborCount={directCount} actions={actions} close={close} error={detail.error} />
+        : <><p>选择节点，查看属性和关联范围。</p>{actions}</>)}
       related={!groupingPending && (selected?.kind === 'group' ? <GraphMembers view={view} node={selected} select={id => choose(id, false)} hover={setHover} highlighted={hover} colors={colors} /> : <>
           <RelatedNodeList relatedNodes={range?.relatedNodes ?? []} selectedNodeId={selected?.id ?? null} highlightedNodeId={hover}
             selectNode={id => { if (!view.nodes.some(n => n.id === id)) setGrouped(false); choose(id, false); }} highlightNode={setHover} categoryFilter={filter} setCategoryFilter={setFilter}

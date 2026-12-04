@@ -11,7 +11,7 @@ Markdown 知识库读取原稿、发布 SQLite 快照，并提供页面、搜索
 
 ## Markdown 知识库联网安装与启动
 
-构建前端需要 Node.js 22.12+。以下步骤从仓库根目录开始。
+构建前端需要 Node.js 22.12+。知识库的安装命令可以使用本机的 CPython，例如 3.12 或 3.14。原版图谱演示后端在 `backend/pyproject.toml` 中声明需要 Python 3.14 或更高版本。以下步骤从仓库根目录开始。
 
 **构建前端**
 
@@ -27,67 +27,152 @@ cd ..
 **用 uv 安装后端（Windows PowerShell / Linux）**
 
 ```sh
-uv venv --python 3.12 .venv-knowledge
+uv venv .venv-knowledge
 uv pip install --python .venv-knowledge -r backend/knowledge/requirements.txt
 ```
 
-`uv` 默认会使用可用的 Python 3.12，找不到时自动下载。
+`uv` 自动选择可用的 Python，缺少解释器时默认可自动下载。若本机有多个 Python，可用 `uv venv --python 3.14 .venv-knowledge` 明确选择版本。
 
 **用 Python 和 pip 安装后端（不使用 uv）**
 
 Windows PowerShell：
 
 ```powershell
-py -3.12 -m venv .venv-knowledge
+py --version
+py -m venv .venv-knowledge
 .\.venv-knowledge\Scripts\python.exe -m pip install -r backend/knowledge/requirements.txt
 ```
 
 Linux：
 
 ```sh
-python3.12 -m venv .venv-knowledge
+python3 --version
+python3 -m venv .venv-knowledge
 ./.venv-knowledge/bin/python -m pip install -r backend/knowledge/requirements.txt
 ```
 
-安装完成后按[安装后启动知识库](#安装后启动知识库)选择启动命令。
+先确认版本输出是准备使用的 Python。若默认解释器版本不同，Windows 可将 `py` 换成 `py -3.14`，Linux 可将 `python3` 换成 `python3.14` 或解释器完整路径。安装完成后按[安装后启动知识库](#安装后启动知识库)选择启动命令。
 
 ## Markdown 知识库 Linux 离线部署
 
-以下以 Linux x86_64、glibc、CPython 3.12 为例。ARM64、Alpine 等环境需要为各自平台准备 Python 和 wheels。
+以下以 Linux x86_64、glibc 2.17+、CPython 3.12 为示例。离线下载需要明确目标 Python 版本，选择 3.14 时按下面的版本对应表调整下载、运行时准备和创建环境命令。准备机可以是 Windows 或 Linux，下载的 Python 和 wheels 必须匹配目标服务器。ARM64、Alpine 等环境需要调整目标平台参数。
 
 ### 在联网机器准备
 
 1. 按[前端构建步骤](#markdown-知识库联网安装与启动)生成 `frontend/dist-knowledge-base/`。前端可以在 Windows 上构建。
-2. 在与目标服务器系统、架构和 glibc 兼容的 Linux 环境下载 wheels。Windows 准备机可以使用符合条件的 WSL 或容器。从仓库根目录运行：
+2. 在 Windows PowerShell 或 Linux 上指定目标平台下载 wheels。从仓库根目录运行下面这条命令，下载 Linux x86_64 / CPython 3.12 的包：
 
    ```sh
-   uv run --no-project --python 3.12 --with pip python -m pip download --only-binary=:all: --dest offline/wheels -r backend/knowledge/requirements.txt
+   uv run --no-project --python 3.12 --with pip python -m pip download --only-binary=:all: --platform manylinux_2_17_x86_64 --platform manylinux2014_x86_64 --implementation cp --python-version 3.12 --abi cp312 --dest offline/wheels -r backend/knowledge/requirements.txt
    ```
 
-3. 如果采用 uv 安装，准备与服务器匹配的 Linux 版 `uv`。服务器缺少 Python 3.12 时，在联网的 Linux 准备环境额外执行：
+   先按[服务器环境确认步骤](#确认服务器环境并填写平台参数)确认平台和目标 Python 版本，其余参数照抄。
+
+3. 如果采用 uv 安装，准备与服务器匹配的 Linux 版 `uv`。服务器已有所选版本的 Python 时，跳过 Python 运行时准备。服务器缺少 Python 时，需要额外携带适配服务器的 Linux Python 运行时。下面是在兼容目标的联网 Linux 环境中准备运行时的一种方式，Windows 准备机可使用 WSL 或容器：
 
    ```sh
    uv python install 3.12 --install-dir offline/python --no-bin
+   tar -czf offline/python-runtime.tar.gz -C offline python
    ```
 
-4. 按原目录结构复制以下内容。传输 `offline/python/` 时保留文件权限和符号链接，例如在 Linux 上用 tar 打包。
+   将生成的 `offline/python-runtime.tar.gz` 作为普通文件经 Windows 中转或复制，到了目标 Linux 再解压。Python 运行时目录可能包含符号链接和可执行权限，它们保存在 tar 包内部。上述命令应在 Linux 文件系统中执行，WSL 可使用其 home 目录。
+
+   也可直接在 Windows 上下载适配目标 Linux 的 Python 发行包，保持原压缩包完整，复制到离线服务器后按该发行包的方式解压或安装。上面的无目标参数 uv 命令会安装准备机平台的 Python，因此 Windows 原生运行得到的 Python 无法用于 Linux。
+
+4. 按原目录结构复制以下内容。`offline/wheels/` 中的 `.whl` 是普通文件，可以直接通过 Windows 复制。Linux Python 运行时使用上一步生成的 tar 包或下载的原发行包传输，随后在 Linux 上解压，避免在 Windows 上展开后复制运行时目录。
 
    | 路径 | 用途 |
    | --- | --- |
    | `backend/knowledge/`、`config.json` | 后端代码、依赖清单和服务配置 |
    | `frontend/dist-knowledge-base/` | 前端静态文件。若更改了 `frontend_dir`，使用实际配置的目录 |
    | `offline/wheels/` | Python 依赖 |
-   | `offline/python/` | 服务器缺少 Python 3.12 时使用的运行时 |
+   | `offline/python-runtime.tar.gz` 或原 Python 发行包 | 服务器缺少所选版本的 Python 时携带，在目标 Linux 上解压或安装 |
    | `data/` | 已有知识库的主库和全部快照 |
    | `input/`、`attachments/` | 按需携带 Markdown 原稿和附件 |
 
+### 确认服务器环境并填写平台参数
+
+使用普通的 64 位 CPython 时，`--implementation cp` 和其他安装选项保持原样。需要确认平台，以及目标 Python 的主次版本。版本和 ABI 按下面的对应关系一起填写：
+
+| 目标 Python | 下载命令中的版本和 ABI | 运行时准备及离线创建环境 |
+| --- | --- | --- |
+| CPython 3.12 | `--python-version 3.12 --abi cp312` | `uv python install 3.12`、`uv venv --offline --python 3.12` |
+| CPython 3.14 | `--python-version 3.14 --abi cp314` | `uv python install 3.14`、`uv venv --offline --python 3.14` |
+
+完整下载命令中，`uv run --python 3.12` 选择准备机运行 pip 的解释器，可沿用准备机已有版本。`pip download --python-version` 和 `--abi` 必须对应目标服务器。选择 3.14 时，将下文目标服务器检查命令中的 `python3.12` 换成 `python3.14` 或实际解释器路径。
+
+**第一步，在目标 Linux 服务器查看 CPU 架构。无需安装 Python。**
+
+```sh
+uname -m
+```
+
+输出 `x86_64` 时，使用下面表格中的 x86_64 参数。输出 `aarch64` 时，使用 ARM64 参数。
+
+**第二步，在同一台服务器查看系统 C 库版本。无需安装 Python。**
+
+```sh
+getconf GNU_LIBC_VERSION
+```
+
+例如输出 `glibc 2.28`，表示 glibc 版本是 2.28，满足本文示例要求的 2.17 或更高版本。如果这条命令报错，再执行：
+
+```sh
+ldd --version
+```
+
+输出包含 `musl` 时，使用 musllinux 参数，版本从输出中的 `Version` 行读取。按两步输出选择下载命令中的平台参数：
+
+| `uname -m` 输出 | C 库检查结果 | 下载命令使用的参数 |
+| --- | --- | --- |
+| `x86_64` | glibc 2.17 或更高 | `--platform manylinux_2_17_x86_64 --platform manylinux2014_x86_64`，可直接使用上面的完整命令 |
+| `aarch64` | glibc 2.17 或更高 | `--platform manylinux_2_17_aarch64 --platform manylinux2014_aarch64`，替换上面完整命令的两个平台参数 |
+| `x86_64` | musl 1.2.x | `--platform musllinux_1_2_x86_64`，替换上面完整命令的两个平台参数 |
+| `aarch64` | musl 1.2.x | `--platform musllinux_1_2_aarch64`，替换上面完整命令的两个平台参数 |
+
+`manylinux_2_17` 表示 wheel 要求的最低 glibc 版本为 2.17，服务器可以使用更高版本。`manylinux2014` 是这一基线的旧命名。以上是常见环境的取值，其他架构、更旧的 C 库需要按实际支持的标签选择。标签规则见 [Python wheel 平台标签规范](https://packaging.python.org/en/latest/specifications/platform-compatibility-tags/)。
+
+**第三步，如果准备复用服务器已有的 Python，先查看默认解释器的版本。**
+
+```sh
+python3 --version
+```
+
+再用实际部署的解释器确认实现和位数。以下以 3.12 为例，使用 3.14 时替换为 `python3.14`：
+
+```sh
+python3.12 -c 'import platform, struct, sys; print(platform.python_version()); print(sys.implementation.name); print(struct.calcsize("P") * 8)'
+```
+
+预期依次输出所选版本的 `3.12.x` 或 `3.14.x`、`cpython`、`64`。如果找不到所选版本的解释器，按上面的第 3 步准备对应版本的运行时。如果解释器安装在其他位置，使用其完整路径。
+
+**下载提示某个依赖找不到匹配版本时，进一步确认服务器支持的平台标签。**
+
+在目标服务器用部署时的 Python 执行，需要该解释器已安装 pip：
+
+```sh
+python3.12 -m pip debug --verbose
+```
+
+在输出的 `Compatible tags` 下查找以 `cp312-cp312-` 开头的行，3.14 则查看 `cp314-cp314-`。例如 `cp312-cp312-manylinux_2_28_x86_64` 表示该服务器也接受 `manylinux_2_28_x86_64`。如果依赖只提供该基线的 wheel，可在下载命令中再加 `--platform manylinux_2_28_x86_64`。保留较旧的平台参数，可以同时下载其他依赖提供的旧基线 wheels。命令说明见 [pip debug 文档](https://pip.pypa.io/en/stable/cli/pip_debug/)。
+
+这些参数用于选择兼容的依赖包。Python 运行时也须匹配服务器，SQLite FTS5 按下面的安装步骤检查。本文示例的平台参数已显式指定，Windows 准备机可以直接下载 Linux wheels。跨平台下载的默认行为见 [pip download 文档](https://pip.pypa.io/en/stable/cli/pip_download/)。
+
 ### 在离线服务器安装
 
-在部署目录根目录执行。使用 uv 且随包带了 `offline/python/` 时，先运行：
+在部署目录根目录执行。如果携带的是上述 `offline/python-runtime.tar.gz`，先在目标 Linux 上解压：
+
+```sh
+tar -xzf offline/python-runtime.tar.gz -C offline
+```
+
+解压后得到 `offline/python/`。使用 uv 发现其中的 Python 时，先运行：
 
 ```sh
 export UV_PYTHON_INSTALL_DIR="$PWD/offline/python"
 ```
+
+如果携带的是原 Python 发行包，按其安装方式准备好解释器，下面的 `uv venv` 可通过 `--python /实际路径/python3.12` 指定它。服务器原本已有所选版本的 Python 时，直接执行下面的安装命令。以下仍以 3.12 为例。
 
 ```sh
 uv venv --offline --python 3.12 .venv-knowledge
@@ -95,10 +180,11 @@ uv pip install --offline --no-index --only-binary=:all: --find-links offline/whe
 uv run --offline --no-project --directory backend --python ../.venv-knowledge python -c 'import sqlite3; sqlite3.connect(":memory:").execute("CREATE VIRTUAL TABLE t USING fts5(body)")'
 ```
 
-若服务器已安装 Python 3.12、venv 和 pip，也可直接使用本地 wheels：
+若服务器已安装所选版本的 Python、venv 和 pip，也可直接使用本地 wheels。确认下面 `python3` 的版本与下载 wheels 时指定的版本一致：
 
 ```sh
-python3.12 -m venv .venv-knowledge
+python3 --version
+python3 -m venv .venv-knowledge
 ./.venv-knowledge/bin/python -m pip install --no-index --only-binary=:all: --find-links offline/wheels -r backend/knowledge/requirements.txt
 ./.venv-knowledge/bin/python -c 'import sqlite3; sqlite3.connect(":memory:").execute("CREATE VIRTUAL TABLE t USING fts5(body)")'
 ```

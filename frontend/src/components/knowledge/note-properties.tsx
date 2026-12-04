@@ -4,13 +4,14 @@ import { knowledgePageTarget, Link, PageTitleLink } from './util';
 // Frontmatter property list under the page title (Quartz note-properties panel).
 // Wiki links inside values reuse the page link resolver; tags open the search overlay as `#tag`.
 // With a configured properties chain only those fields are shown, in chain order.
-export function NoteProperties({ frontmatter, displayFields, domain, link, onSearchTag, preview = false }: {
+export function NoteProperties({ frontmatter, displayFields, domain, link, onSearchTag, preview = false, initiallyOpen = false }: {
   frontmatter: Record<string, unknown> | undefined;
   displayFields?: string[] | null;
   domain: string;
   link: (href: string) => string;
   onSearchTag?: (tag: string) => void;
   preview?: boolean;
+  initiallyOpen?: boolean;
 }) {
   const panel = useRef<HTMLDetailsElement>(null);
   const fields = frontmatter ?? {};
@@ -59,8 +60,8 @@ export function NoteProperties({ frontmatter, displayFields, domain, link, onSea
     <details
       className="note-properties"
       ref={panel}
-      open={preview || localStorage.getItem('note-properties-collapsed') !== 'true'}
-      onToggle={preview ? undefined : () => localStorage.setItem('note-properties-collapsed', String(!panel.current?.open))}
+      open={preview || initiallyOpen || localStorage.getItem('note-properties-collapsed') !== 'true'}
+      onToggle={preview || initiallyOpen ? undefined : () => localStorage.setItem('note-properties-collapsed', String(!panel.current?.open))}
     >
       <summary className="note-properties-header">
         <span>属性</span>

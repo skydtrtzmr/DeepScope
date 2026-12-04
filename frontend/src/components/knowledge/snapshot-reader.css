@@ -439,7 +439,7 @@ ul.toc-content .depth-3{padding-left:3rem}
 .dim-selected-hint button{border:1px solid var(--knowledge-border,#c7d2df);border-radius:5px;padding:3px 10px;background:var(--knowledge-surface,white);color:var(--knowledge-link,#285878);cursor:pointer}
 .graph-controls{flex-wrap:wrap}
 
-.local-graph-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:7px 18px;border-top:1px solid var(--knowledge-border,#e3eaf0);font-size:13px}
+.local-graph-actions{display:flex;align-items:center;gap:6px 8px;flex-wrap:wrap;margin-top:8px;font-size:13px}
 .local-graph-actions button,.graph-domain-settings button{border:1px solid var(--knowledge-border,#c9d6e0);border-radius:5px;padding:4px 9px;color:var(--knowledge-link,#265778);background:var(--knowledge-surface,white)}
 .local-graph-actions button:disabled,.graph-domain-settings button:disabled{opacity:.5}
 .graph-domain-settings{margin-top:12px;border:0;border-top:1px solid var(--knowledge-border,#dae3ed);padding:8px 0}
@@ -478,14 +478,20 @@ ul.toc-content .depth-3{padding-left:3rem}
 .knowledge-reader.dark .search-item mark{background:#5e4d23;color:#fff1bc}
 
 .scope-enlarge{position:absolute;bottom:10px;right:10px;background:var(--knowledge-surface,white);border:1px solid var(--knowledge-border,#c7d2df);border-radius:5px;padding:6px}
-.local-graph-actions{flex:none}
 .local-graph-actions a{display:inline-flex;align-items:center;border:1px solid var(--knowledge-border,#9db5ca);border-radius:5px;padding:4px 9px;color:var(--knowledge-link,#285878);font-weight:500;text-decoration:none}
-.local-graph-inspector .local-graph-info{max-height:32%;padding:8px 12px;font-size:13px}
-.local-graph-info summary{cursor:pointer}
+.knowledge-graph-dialog .local-graph-inspector:has(>.local-graph-list){display:grid;grid-template-rows:minmax(0,1fr) minmax(0,1fr)}
+.knowledge-graph-dialog .local-graph-info{max-height:none;padding:12px 14px;font-size:13px}
+.knowledge-graph-detail h3{align-items:center;font-size:15px;font-weight:650;line-height:1.4}
+.knowledge-graph-detail h3 small{flex:none}
+.local-graph-dot.local-graph-group-marker{width:12px;height:12px;border:1.5px dashed var(--knowledge-link,#526878);background:transparent}
+.local-graph-info .knowledge-graph-meta{display:flex;flex-wrap:wrap;gap:4px 12px;margin:10px 0 8px;font-size:12px}
+.knowledge-graph-meta>div{display:flex;align-items:baseline;gap:5px;min-width:0}
+.knowledge-graph-detail .note-properties{margin:0;font-size:13px}
+.knowledge-graph-detail .note-properties-header,.knowledge-graph-detail .note-properties-key,.knowledge-graph-detail .note-properties-value{padding:.35rem .55rem}
+.knowledge-graph-detail .note-properties-value code{white-space:pre-wrap;overflow-wrap:anywhere}
 .local-graph-inspector h3,.local-graph-list h3{font-size:14px;line-height:1.35}
 .scope-peer-list{overflow:auto;padding:8px 12px}
 .scope-peer-list button{display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;width:100%;padding:7px 6px;border-bottom:1px solid var(--knowledge-border,#e6ecf0);font-size:13px;cursor:pointer}
 .scope-peer-list button:hover{background:var(--knowledge-hover,#edf3f7)}
 .scope-peer-list h3{padding:6px;margin:0;color:var(--knowledge-muted,#526878)}
 .scope-peer-list small,.local-graph-info h3 small,.local-graph-heading small{font-size:12px;font-weight:400;color:var(--knowledge-muted,#536979);font-variant-numeric:tabular-nums}
-.local-graph-info .local-graph-actions{padding:6px 0 0;border:0}
