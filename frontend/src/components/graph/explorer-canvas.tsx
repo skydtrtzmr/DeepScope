@@ -62,11 +62,14 @@ export function ExplorerCanvas({ view, contextId, selectedId, onClear, onSelect,
   const lastContext = useRef('');
   const drawnView = useRef<Projection | null>(null);
   useEffect(() => {
-    if (!container.current) return;
+    const host = container.current;
+    if (!host) return;
+    // A replacement graph still needs to finish its own pre-layout and start a live simulation.
+    if (frameBeforeEntry) host.style.visibility = 'hidden';
     const relatedStroke = dark ? '#a5b4fc' : '#6258e8';
     const focusStroke = dark ? '#c4b5fd' : '#5145cd';
     const focusLabel = { labelFontSize: nodeLabelFontSize, labelFontWeight: 700 };
-    const instance = new Graph({ container: container.current, autoResize: true, padding: frameBeforeEntry ? 20 : 0, animation: { duration: 250 },
+    const instance = new Graph({ container: host, autoResize: true, padding: frameBeforeEntry ? 20 : 0, animation: { duration: 250 },
       behaviors: ['drag-canvas', ...(wheelZoom ? ['zoom-canvas'] : []), layout === 'force' ? { type: SINGLE_NODE_FORCE_DRAG, fixed: false } : 'drag-element'],
       layout: layout === 'hierarchy' ? { type: 'antv-dagre', rankdir: 'LR', ranksep: 140, nodesep: 40 } : { ...forceLayout, preLayout: frameBeforeEntry, animation: true },
       node: {
@@ -142,7 +145,7 @@ export function ExplorerCanvas({ view, contextId, selectedId, onClear, onSelect,
       else if (node && current.current.onOpen) current.current.onOpen(node);
       else if (node && ['both', 'dblclick'].includes(current.current.trigger)) current.current.onExplore?.(node);
     });
-    return () => { cancelClick(); graph.current = null; ready.current = false; drawnView.current = null; lastContext.current = ''; instance.destroy(); };
+    return () => { cancelClick(); graph.current = null; ready.current = false; dragging.current = false; drawnView.current = null; lastContext.current = ''; instance.destroy(); };
   }, [layout, frameBeforeEntry, wheelZoom, dark, nodeLabelFontSize]);
   useEffect(() => {
     const instance = graph.current;
@@ -222,7 +225,7 @@ export function ExplorerCanvas({ view, contextId, selectedId, onClear, onSelect,
       if (!cancelled) setError('');
     }).catch(e => { if (!cancelled) setError(e instanceof Error ? e.message : '画布渲染失败'); });
     return () => { cancelled = true; };
-  }, [view, contextId, frameBeforeEntry, colors, layout, display, dark, nodeLabelFontSize]);
+  }, [view, contextId, frameBeforeEntry, colors, layout, display, dark, nodeLabelFontSize, wheelZoom]);
   useEffect(() => {
     const instance = graph.current;
     if (instance && !dragging.current && drawnView.current === current.current.view) {
