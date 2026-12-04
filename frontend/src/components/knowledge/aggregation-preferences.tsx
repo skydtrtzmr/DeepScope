@@ -16,6 +16,7 @@ type PreferencesValue = {
   hiddenFolders: ReadonlySet<string> | undefined;
   saveHiddenFolders: (folders: string[], onSuccess: () => void, onError: (error: Error) => void) => void;
   directorySettingsBusy: boolean;
+  directorySettingsError?: Error | null;
   orders: Record<string, string[]>;
   save: (scope: string, order?: string[]) => void;
 };
@@ -53,8 +54,9 @@ export function AggregationPreferences({ domain, children }: { domain: string; c
   return <Preferences.Provider value={{
     orders:query.data?.orders ?? {},save,showFiles:query.data?.show_files ?? true,setShowFiles,relatedThreshold,
     setRelatedThreshold, hiddenFolders, saveHiddenFolders, directorySettingsBusy: query.isPending || change.isPending,
+    directorySettingsError: query.error ?? change.error,
   }}>
-    {(query.error || change.error) && <p role="alert">{(query.error ?? change.error)?.message}</p>}{children}
+    {children}
   </Preferences.Provider>;
 }
 
@@ -115,7 +117,7 @@ export function useSubjectCatalog(domain: string) {
 export function AggregationPanel({ domain, folder }: { domain: string; folder: string }) {
   const panel = useRef<HTMLDetailsElement>(null);
   const { showFiles, setShowFiles } = useDirectoryVisibility();
-  const { relatedThreshold, setRelatedThreshold } = useContext(Preferences);
+  const { relatedThreshold, setRelatedThreshold, directorySettingsError } = useContext(Preferences);
   const { allowed, order, query, save } = useAggregation(domain, folder);
   const folderTitle = useFolderTitle(domain, folder);
   useEffect(() => {
@@ -147,6 +149,7 @@ export function AggregationPanel({ domain, folder }: { domain: string; folder: s
         <strong>聚合维度</strong>
         <span title={folderTitle}>{folderTitle}</span>
       </div>
+      {directorySettingsError && <p role="alert">{directorySettingsError.message}</p>}
       {query.error ? <p role="alert">{query.error.message}</p> : query.isPending ? <p>正在加载维度…</p> :
         allowed.length === 0 ? <p>工作台尚未配置可用维度。</p> : <>
           <p className="aggregation-panel-hint">从上到下按顺序分组</p>

@@ -278,6 +278,18 @@ function ScopeGraph({ data, domain, contextId, path, matchFirstAny, title, globa
   </>;
 }
 
+function GlobalGraphNotice({ message, error, onDismiss }: { message: string; error: boolean; onDismiss?: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => { dialog.current?.showModal(); }, []);
+  return <dialog ref={dialog} aria-label="全局图谱" className="knowledge-graph-dialog" onClose={onDismiss}>
+    <div className="local-graph-heading">
+      <Network size={19} aria-hidden="true" /><h2>全局图谱</h2>
+      <button className="local-graph-close" aria-label="关闭图谱" onClick={() => dialog.current?.close()}><X size={18} /></button>
+    </div>
+    <div className="global-graph-content"><p role={error ? 'alert' : undefined}>{message}</p></div>
+  </dialog>;
+}
+
 export function FolderScopeGraph({ domain, folderId, global = false, expandedOnly, externalOpen, onDismiss }: { expandedOnly?: boolean; externalOpen?: boolean; onDismiss?: () => void; domain: string; folderId: string; global?: boolean }) {
   const orders = useAggregationOrders();
   const folderTitle = useFolderTitle(domain, folderId);
@@ -286,14 +298,21 @@ export function FolderScopeGraph({ domain, folderId, global = false, expandedOnl
     queryKey: [global ? 'global-graph' : 'folder-graph', domain, folderId, orders],
     queryFn: ({ signal }) => read<ScopeGraphResponse>(base + '/' + encodeURIComponent(domain) + (global ? '/global-graph' : '/folder-graph?' + params), signal),
   });
-  if (!query.data && !query.error) return global ? <p role="status">正在读取全局图谱…</p> : null;
-  if (query.data?.count === 0) return global ? <p>当前业务域暂无图谱节点。</p> : null;
+  if (query.error || query.data?.count === 0) {
+    const message = query.error?.message ?? '当前业务域暂无图谱节点。';
+    return <>
+      {!expandedOnly && (query.error || global) && <p role={query.error ? 'alert' : undefined}>{message}</p>}
+      {(expandedOnly || externalOpen) && <GlobalGraphNotice message={message} error={!!query.error} onDismiss={onDismiss} />}
+    </>;
+  }
+  if (!query.data) return null;
+  const graph = <ScopeGraph title={global ? '全局图谱' : folderTitle + '的范围图谱'}
+    {...{ global, expandedOnly, externalOpen, onDismiss }} key={JSON.stringify([domain, folderId, orders])}
+    data={query.data} domain={domain} contextId={JSON.stringify([domain, folderId, orders])} path={[]} matchFirstAny={false} />;
+  if (expandedOnly) return graph;
   return <section aria-label="范围图谱" className="folder-scope-graph">
-
-    {!expandedOnly && <h2 className="folder-group-title">{global ? '全局图谱' : '范围图谱'}</h2>}
-    {query.error ? <p role="alert">{query.error.message}</p> : query.data && <>
-      <ScopeGraph title={global ? '全局图谱' : folderTitle + '的范围图谱'} {...{ global, expandedOnly, externalOpen, onDismiss }} key={JSON.stringify([domain, folderId, orders])} data={query.data} domain={domain} contextId={JSON.stringify([domain, folderId, orders])} path={[]} matchFirstAny={false} />
-    </>}
+    <h2 className="folder-group-title">{global ? '全局图谱' : '范围图谱'}</h2>
+    {graph}
   </section>;
 }
 
