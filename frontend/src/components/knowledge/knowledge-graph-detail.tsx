@@ -39,7 +39,7 @@ export function KnowledgeGraphDetail({ node, domain, page, color, directNeighbor
         <div><dt>ID</dt><dd><code>{node.id}</code></dd></div>
         <div><dt>关联数</dt><dd>{directNeighborCount ?? '…'}</dd></div>
       </dl>
-      <NoteProperties key={node.id} frontmatter={page?.frontmatter} displayFields={page?.display_fields} domain={domain} link={link} initiallyOpen />
+      <NoteProperties key={node.id} frontmatter={page?.frontmatter} displayFields={page?.display_fields} domain={domain} link={link} attachmentPrefix={attachmentPrefix} initiallyOpen />
       {source.trim() && <article className="knowledge-article" aria-label="正文">
         <Article source={source} domain={domain} link={link} ids={ids} attachmentPrefix={attachmentPrefix} headingPrefix={headingPrefix} />
       </article>}

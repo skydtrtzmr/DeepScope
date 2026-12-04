@@ -1,14 +1,16 @@
 import { Fragment, useRef, type ReactNode } from 'react';
-import { knowledgePageTarget, Link, PageTitleLink } from './util';
+import { exportedAnchor } from './exported-anchor';
+import { knowledgePageTarget, Link, localAttachmentDownload, PageTitleLink } from './util';
 
 // Frontmatter property list under the page title (Quartz note-properties panel).
 // Wiki links inside values reuse the page link resolver; tags open the search overlay as `#tag`.
 // With a configured properties chain only those fields are shown, in chain order.
-export function NoteProperties({ frontmatter, displayFields, domain, link, onSearchTag, preview = false, initiallyOpen = false }: {
+export function NoteProperties({ frontmatter, displayFields, domain, link, attachmentPrefix, onSearchTag, preview = false, initiallyOpen = false }: {
   frontmatter: Record<string, unknown> | undefined;
   displayFields?: string[] | null;
   domain: string;
   link: (href: string) => string;
+  attachmentPrefix?: string | null;
   onSearchTag?: (tag: string) => void;
   preview?: boolean;
   initiallyOpen?: boolean;
@@ -21,6 +23,13 @@ export function NoteProperties({ frontmatter, displayFields, domain, link, onSea
   if (rows.length === 0) return null;
 
   const renderText = (text: string): ReactNode => {
+    const anchor = exportedAnchor(text);
+    if (anchor) {
+      if (preview) return anchor.label;
+      const downloadUrl = anchor.download !== undefined
+        ? localAttachmentDownload(anchor.href, attachmentPrefix, anchor.download) : undefined;
+      return <Link domain={domain} to={downloadUrl ?? link(anchor.href)} download={anchor.download}>{anchor.label}</Link>;
+    }
     const parts: ReactNode[] = [];
     let last = 0;
     for (const match of text.matchAll(/\[\[([^\[\]|]+)(?:\|([^\[\]]+))?\]\]/g)) {

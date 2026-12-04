@@ -817,19 +817,25 @@ class DirectoryChange(BaseModel):
     order: list[str] | None = None
     show_files: bool | None = None
     threshold: int | None = Field(None, ge=0)
+    hidden_folders: list[str] | None = None
 
 
 def directory_options(db, domain):
     if db is None:
-        return {"orders": {}, "show_files": True, "threshold": 10}
-    row = db.execute("SELECT show_files,related_expansion_threshold FROM kb_domain_config WHERE domain=?",
+        return {"orders": {}, "show_files": True, "threshold": 10, "hidden_folders": []}
+    row = db.execute("SELECT show_files,related_expansion_threshold,hidden_folders FROM kb_domain_config WHERE domain=?",
                      (domain,)).fetchone()
     orders = {
         folder: json.loads(order) for folder, order in db.execute(
             "SELECT folder,aggregation_order FROM kb_subject_config WHERE domain=? AND aggregation_order IS NOT NULL",
             (domain,))
     }
-    return {"orders": orders, "show_files": bool(row[0]) if row else True, "threshold": row[1] if row else 10}
+    return {
+        "orders": orders,
+        "show_files": bool(row[0]) if row else True,
+        "threshold": row[1] if row else 10,
+        "hidden_folders": json.loads(row[2]) if row else [],
+    }
 
 
 @router.get("/{domain}/directory-settings")
@@ -840,14 +846,25 @@ def directory_settings(domain: str):
 
 @router.patch("/{domain}/directory-settings")
 def update_directory_settings(domain: str, change: DirectoryChange):
-    with reader(domain):
-        pass
+    hidden_folders = None
+    with reader(domain) as snapshot:
+        if change.hidden_folders is not None:
+            folders_to_hide = dict.fromkeys(
+                "/" + path.strip().replace("\\", "/").strip("/") for path in change.hidden_folders
+            )
+            for path in folders_to_hide:
+                if path == "/":
+                    raise HTTPException(422, "不能隐藏业务域根目录")
+                if snapshot.execute("SELECT 1 FROM folders WHERE id=?", (path,)).fetchone() is None:
+                    raise HTTPException(422, f"目录不存在：{path}")
+            hidden_folders = json.dumps(list(folders_to_hide), ensure_ascii=False)
     with connection() as db:
         db.execute("BEGIN IMMEDIATE")
         ensure_domain(db, domain)
         db.execute("""UPDATE kb_domain_config SET show_files=coalesce(?,show_files),
-            related_expansion_threshold=coalesce(?,related_expansion_threshold) WHERE domain=?""",
-                   (change.show_files, change.threshold, domain))
+            related_expansion_threshold=coalesce(?,related_expansion_threshold),
+            hidden_folders=coalesce(?,hidden_folders) WHERE domain=?""",
+                   (change.show_files, change.threshold, hidden_folders, domain))
         if change.scope is not None:
             folders.set_aggregation_order(db, domain, change.scope, change.order)
         return directory_options(db, domain)

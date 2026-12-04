@@ -40,11 +40,11 @@ interface BranchProps {
 }
 
 function FolderBranch({ domain, folder, depth, openSet, onToggle, activeFolder, activePage, isFolderPage }: BranchProps) {
-  const { showFiles } = useDirectoryVisibility();
+  const { showFiles, hiddenFolders } = useDirectoryVisibility();
   const open = openSet.has(folder.id);
   const { order } = useAggregation(domain, folder.id, open);
   const children = useChildren(domain, folder.id, order, [], open);
-  const subfolders = children.data?.pages[0]?.folders ?? [];
+  const subfolders = hiddenFolders ? children.data?.pages[0]?.folders.filter(f => !hiddenFolders.has(f.id)) ?? [] : [];
   const pages = useMemo(() => children.data?.pages.flatMap(r => r.pages) ?? [], [children.data]);
   const total = children.data?.pages[0]?.page_total ?? 0;
   const remaining = Math.max(0, total - pages.length);
@@ -127,7 +127,7 @@ function PageRow({ domain, page, depth, activePage, isFolderPage }: { domain: st
 export function DirectoryTree({ domain, activeFolder, activePage, isFolderPage, activePath }: { activePath: DimensionPath; domain: string; activeFolder: string | null; activePage: string | null; isFolderPage: boolean }) {
   const [openSet, setOpenSet] = useState<Set<string>>(() => loadOpen(domain));
   const { order } = useAggregation(domain, '/');
-  const { showFiles } = useDirectoryVisibility();
+  const { showFiles, hiddenFolders } = useDirectoryVisibility();
   const root = useChildren(domain, '/', order);
   const container = useRef<HTMLDivElement>(null);
 
@@ -164,7 +164,7 @@ export function DirectoryTree({ domain, activeFolder, activePage, isFolderPage, 
     return next;
   });
 
-  const rootFolders = root.data?.pages[0]?.folders ?? [];
+  const rootFolders = hiddenFolders ? root.data?.pages[0]?.folders.filter(f => !hiddenFolders.has(f.id)) ?? [] : [];
   const rootPages = useMemo(() => root.data?.pages.flatMap(r => r.pages) ?? [], [root.data]);
   const rootTotal = root.data?.pages[0]?.page_total ?? 0;
   const rootRemaining = Math.max(0, rootTotal - rootPages.length);

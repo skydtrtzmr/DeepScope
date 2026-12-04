@@ -48,10 +48,13 @@ def _prune(c, domain, folder):
               (domain, folder))
 
 
-def _load(c, domain):
+def load_subjects(c, domain):
     records = {
-        row["folder"]: {"aggregation": [], "properties": [], "sort": (row["sort_field"], row["sort_order"])}
-        for row in c.execute("SELECT folder,sort_field,sort_order FROM kb_subject_config WHERE domain=?", (domain,))
+        row["folder"]: {
+            "id": row["id"], "aggregation": [], "properties": [],
+            "sort": (row["sort_field"], row["sort_order"]), "aggregation_order": row["aggregation_order"],
+        }
+        for row in c.execute("SELECT id,folder,sort_field,sort_order,aggregation_order FROM kb_subject_config WHERE domain=?", (domain,))
     }
     for row in c.execute(
             "SELECT f.section,f.field,m.folder FROM kb_dimension_config f"
@@ -60,26 +63,28 @@ def _load(c, domain):
     return records
 
 
-def _resolve_section(records, folders, section):
-    for candidate in folders:
+def resolve_section(records, folder, section, *, inherit_only=False):
+    candidates = _ancestor_chain(folder)
+    if inherit_only:
+        candidates = candidates[1:]
+    for candidate in candidates:
         record = records.get(candidate)
         if record and record[section]:
-            return (candidate or "default"), record[section]
-    return "default", []
+            return candidate, record[section]
+    return None, []
 
 
-def _resolve_sort(records, folder):
+def resolve_sort(records, folder):
     for candidate in _ancestor_chain(folder):
         record = records.get(candidate)
         if record and record["sort"][0]:
-            source = "default" if candidate == "" else candidate
-            return {"configured_source": source, "field": record["sort"][0],
+            return {"folder": candidate, "field": record["sort"][0],
                     "order": record["sort"][1] or "asc"}
-    return {"configured_source": "default", "field": "title", "order": "asc"}
+    return {"folder": None, "field": "title", "order": "asc"}
 
 
 def domain_view(c, domain):
-    records = _load(c, domain)
+    records = load_subjects(c, domain)
     default = records.get("", {})
     folders = {}
     for folder, record in records.items():
@@ -104,23 +109,22 @@ def domain_view(c, domain):
 
 def folder_view(c, domain, folder, display=None):
     folder = display if display is not None else normalize_folder(folder)
-    records = _load(c, domain)
+    records = load_subjects(c, domain)
     own = normalize_folder(folder)
     view = {"domain": domain, "folder": folder}
 
     record = records.get(own, {})
-    ancestors = _ancestor_chain(own)[1:]
     for section in SECTIONS:
         configured = bool(record.get(section))
-        source, fields = _resolve_section(records, ancestors, section)
+        source, fields = resolve_section(records, own, section, inherit_only=True)
         view[section] = {
             "configured": configured,
             "fields": record[section] if configured else None,
-            "inherit_from": source,
+            "inherit_from": source or "default",
             "inherit_fields": fields,
         }
 
-    sort = _resolve_sort(records, own)
+    sort = resolve_sort(records, own)
     own_sort = record.get("sort")
     view["sort"] = {
         "configured": bool(own_sort and own_sort[0]),
@@ -128,7 +132,7 @@ def folder_view(c, domain, folder, display=None):
         "order": own_sort[1] if own_sort and own_sort[0] else None,
         "effective": sort["field"],
         "effective_order": sort["order"],
-        "from": sort["configured_source"],
+        "from": sort["folder"] or "default",
     }
     return view
 

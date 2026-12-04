@@ -1,9 +1,11 @@
 import { createElement, memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
+import rehypeRaw from 'rehype-raw';
+import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import remarkGfm from 'remark-gfm';
 import type { EChartsOption } from 'echarts';
 import type { Root, Parent, PhrasingContent } from 'mdast';
-import { attachmentUrl, knowledgePageTarget, Link, PageTitleLink } from './util';
+import { attachmentUrl, htmlAnchorPrefix, knowledgePageTarget, Link, localAttachmentDownload, PageTitleLink, scrollToKnowledgeAnchor } from './util';
 
 export type TocEntry = { depth: number; text: string; id: string };
 
@@ -64,8 +66,8 @@ function textOf(node: ReactNode): string {
   return '';
 }
 
-// Convert Wiki links in Markdown text nodes, preserving fenced code and inline code.
-function wikiLinks() {
+// Convert wiki links outside code and existing links.
+function knowledgeLinks() {
   return (tree: Root) => {
     function walk(parent: Parent) {
       for (let i = 0; i < parent.children.length; i++) {
@@ -90,7 +92,13 @@ function wikiLinks() {
     walk(tree);
   };
 }
-const remarkPlugins = [remarkGfm, wikiLinks];
+const remarkPlugins = [remarkGfm, knowledgeLinks];
+const htmlSchema = {
+  ...defaultSchema,
+  clobberPrefix: htmlAnchorPrefix,
+  attributes: { ...defaultSchema.attributes, a: [...(defaultSchema.attributes?.a ?? []), 'download'] },
+  strip: [...(defaultSchema.strip ?? []), 'style', 'iframe', 'object', 'embed'],
+};
 
 function Chart({ source }: { source: string }) {
   const host = useRef<HTMLDivElement>(null);
@@ -128,31 +136,36 @@ export const Article = memo(function Article({ source, domain, link, ids, attach
   source: string; domain: string; link: (href: string) => string; ids: Map<string, string>;
   attachmentPrefix?: string | null; headingPrefix?: string;
 }) {
-  const heading = (tag: string) => ({ children }: { children?: ReactNode }) => {
-    const id = ids.get(textOf(children));
+  const heading = (tag: string) => ({ children, id: htmlId }: { children?: ReactNode; id?: string }) => {
+    const id = htmlId ?? ids.get(textOf(children));
     return createElement(tag, { id: id && (headingPrefix ?? '') + id }, children);
   };
-  return <ReactMarkdown remarkPlugins={remarkPlugins} components={{
+  return <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={[rehypeRaw, [rehypeSanitize, htmlSchema]]} components={{
     h1: heading('h1'), h2: heading('h2'), h3: heading('h3'), h4: heading('h4'),
-    a: ({ href = '', children }) => {
+    a: ({ node, href, id, download, children }) => {
+      const name = node?.properties.name;
+      const anchor = id ?? (typeof name === 'string' ? name : undefined);
+      const anchorId = anchor && (headingPrefix ?? '') + anchor;
+      if (!href) return anchorId ? <a id={anchorId}>{children}</a> : <>{children}</>;
       if (headingPrefix && href.startsWith('#')) {
-        const hash = `#${headingPrefix}${href.slice(1)}`;
-        return <a href={hash} onClick={event => {
+        const fragment = href.slice(1);
+        return <a id={anchorId} href={`#${headingPrefix}${fragment}`} onClick={event => {
           if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-          event.preventDefault();
-          let id = hash.slice(1);
-          try { id = decodeURIComponent(id); } catch { /* Leave malformed fragments as written. */ }
-          document.getElementById(id)?.scrollIntoView({ block: 'start' });
+          const article = event.currentTarget.closest('article');
+          if (article && scrollToKnowledgeAnchor(article, fragment, headingPrefix)) event.preventDefault();
         }}>{children}</a>;
       }
       const file = attachmentUrl(href, attachmentPrefix);
+      const downloadName = download ?? (file ? true : undefined);
+      const downloadUrl = downloadName !== undefined && downloadName !== false
+        ? localAttachmentDownload(href, attachmentPrefix, downloadName) : undefined;
       const explicitTarget = !file && knowledgePageTarget(href);
-      const to = file || (explicitTarget ? href : link(href));
+      const to = downloadUrl ?? (file || (explicitTarget ? href : link(href)));
       const target = !file && (explicitTarget || knowledgePageTarget(to));
       if (target && typeof children === 'string' && children.trim() === target.pageId) {
-        return <PageTitleLink {...target} to={to} label={children} />;
+        return <PageTitleLink {...target} to={to} label={children} id={anchorId} />;
       }
-      return <Link domain={domain} to={to} download={file ? true : undefined}>{children}</Link>;
+      return <Link domain={domain} to={to} id={anchorId} download={downloadName}>{children}</Link>;
     },
     img: ({ node: _node, src, alt, ...props }) =>
       <img {...props} alt={alt ?? ''} src={attachmentUrl(src || '', attachmentPrefix) || src} />,

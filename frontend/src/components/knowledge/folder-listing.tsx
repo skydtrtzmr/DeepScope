@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { ChevronRight, FileText, Folder, Layers } from 'lucide-react';
 import { address, classificationAddress, Link, useChildren, useFolderTitle, type DimensionPath } from './util';
-import { useAggregation } from './aggregation-preferences';
+import { useAggregation, useDirectoryVisibility } from './aggregation-preferences';
 
 function FolderBreadcrumb({ domain, id, current }: { domain: string; id: string; current: boolean }) {
   const title = useFolderTitle(domain, id);
@@ -46,15 +46,17 @@ function FolderContents({ domain, folderId, order, path, matchFirstAny = false }
   domain: string; folderId: string; order: string[]; path: DimensionPath; matchFirstAny?: boolean;
 }) {
   const children = useChildren(domain, folderId, order, [], true, path, matchFirstAny);
+  const { hiddenFolders } = useDirectoryVisibility();
   const first = children.data?.pages[0];
   const pages = children.data?.pages.flatMap(batch => batch.pages) ?? [];
   const field = order.find(key => !path.some(([used]) => used === key));
   if (children.error) return <p role="alert">{children.error.message}</p>;
-  if (!first) return <p>正在读取目录…</p>;
+  if (!first || !hiddenFolders) return <p>正在读取目录…</p>;
+  const subfolders = first.folders.filter(folder => !hiddenFolders.has(folder.id));
   return <>
-    {first.folders.length > 0 && <section className="folder-group">
+    {subfolders.length > 0 && <section className="folder-group">
       <h3 className="folder-group-title">子目录</h3>
-      <div className="subfolder-list">{first.folders.map(folder => <Link key={folder.id} domain={domain}
+      <div className="subfolder-list">{subfolders.map(folder => <Link key={folder.id} domain={domain}
         to={address(domain, folder.id, true)} className="subfolder-link"><Folder size={14} />{folder.title}</Link>)}</div>
     </section>}
     {field && first.groups?.map(group => {
@@ -71,7 +73,7 @@ function FolderContents({ domain, folderId, order, path, matchFirstAny = false }
       {children.hasNextPage && <button type="button" className="dir-load-more" disabled={children.isFetchingNextPage}
         onClick={() => children.fetchNextPage()}>加载更多</button>}
     </section>}
-    {!first.folders.length && !first.groups?.length && !pages.length && <p className="page-list-empty">此目录暂无文档。</p>}
+    {!subfolders.length && !first.groups?.length && !pages.length && <p className="page-list-empty">此目录暂无文档。</p>}
   </>;
 }
 

@@ -6,7 +6,7 @@ import { keepPreviousData, useInfiniteQuery, useQueries, useQuery, type UseQuery
 import { ExplorerCanvas, GraphDarkMode } from '../graph/explorer-canvas';
 import type { Projection, ViewNode } from '@/types/graph-view';
 import {
-  address, base, fresh, Link, navigate, neighborsQuery, pageQuery,
+  address, base, configAddress, fresh, Link, navigate, neighborsQuery, pageQuery,
   read, restoreScroll, stepHistory, useKnowledgeLinks, useLocation, type Body, type NeighborPage,
 } from './util';
 import { AggregationPanel, AggregationPreferences, useAggregation, useAggregationOrders, useSubjectCatalog, useRelatedExpansionThreshold } from './aggregation-preferences';
@@ -335,7 +335,7 @@ function Reader({ domain, domainName, header, onOpenSearch, globalOpen, onCloseG
         <DimensionValue domain={domain} field={location.dimension!} value={location.value!} scope={dimensionScope} path={location.path} matchFirstAny={location.matchFirstAny} />
       ) : body.error ? <p role="alert">{body.error.message}</p> : !page ? <p>正在读取知识页…</p> : <>
         <h1 className="page-title">{folder && id === '/' ? domainName : page.title}</h1>
-        <NoteProperties frontmatter={page.frontmatter} displayFields={page.display_fields ?? undefined} domain={domain} link={link} onSearchTag={tag => onOpenSearch('#' + tag)} />
+        <NoteProperties frontmatter={page.frontmatter} displayFields={page.display_fields ?? undefined} domain={domain} link={link} attachmentPrefix={attachmentPrefix} onSearchTag={tag => onOpenSearch('#' + tag)} />
         <article className="knowledge-article">
           <Article source={prepared.source} domain={domain} link={link} ids={prepared.ids} attachmentPrefix={attachmentPrefix} />
         </article>
@@ -427,6 +427,7 @@ export function SnapshotReader() {
       {selected ? <DomainSwitcher key={selected.id} current={selected} domains={domains.data ?? []} /> : <strong>{knowledgeTitle}</strong>}
       <div className="knowledge-view-tools">
         {domain && <Link domain={domain} to="?knowledge=" className="knowledge-catalog-link">全部业务域</Link>}
+        <a className="knowledge-catalog-link" href={configAddress(domain)}>配置工作台</a>
         <button type="button" disabled={!domain || !!domains.error} aria-label="查看全局图谱" title="查看全局图谱" aria-haspopup="dialog" onClick={() => setGlobalLocation(location.key)}><Globe size={19} /></button>
         <button type="button" aria-label="阅读模式" title={reading ? '退出阅读模式' : '阅读模式'} aria-pressed={reading} onClick={() => setReading(value => !value)}><BookOpen size={19} /></button>
         <button type="button" aria-label="夜间模式" title={dark ? '切换到日间模式' : '切换到夜间模式'} aria-pressed={dark} onClick={() => setDark(value => !value)}>{dark ? <Sun size={19} /> : <Moon size={19} />}</button>

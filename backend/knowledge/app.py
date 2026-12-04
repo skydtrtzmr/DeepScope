@@ -5,7 +5,7 @@ from fastapi import Body, FastAPI, HTTPException
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import api, builds, configuration, folders
+from . import api, builds, config_workbench, configuration, folders
 from .publication import publish
 from .attachments import attachment_router
 from .config import load_settings
@@ -23,6 +23,7 @@ settings = load_settings()
 app = FastAPI(title="DeepScope Markdown 知识库", lifespan=lifespan)
 app.include_router(api.router)
 app.include_router(builds.router)
+app.include_router(config_workbench.router)
 app.include_router(attachment_router(settings.attachments))
 app.put("/api/knowledge/domains/{domain}/snapshot")(publish)
 

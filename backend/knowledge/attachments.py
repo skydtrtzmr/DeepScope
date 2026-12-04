@@ -20,7 +20,7 @@ def attachment_router(settings: AttachmentSettings | None):
 
     @router.head(settings.url_path + "/{name:path}", include_in_schema=False)
     @router.get(settings.url_path + "/{name:path}")
-    def serve_attachment(name: str, download: bool = False):
+    def serve_attachment(name: str, download: bool = False, filename: str | None = None):
         if any(part in {"", ".", ".."} or ":" in part or "\\" in part for part in name.split("/")):
             raise HTTPException(404, "附件不存在")
         try:
@@ -36,8 +36,12 @@ def attachment_router(settings: AttachmentSettings | None):
         media_type = guess_type(path.name)[0] or "application/octet-stream"
         inline = media_type.startswith(("image/", "audio/", "video/")) or media_type == "application/pdf"
         disposition = "inline" if inline and not download and media_type != "image/svg+xml" else "attachment"
+        if not download or not filename or filename in {".", ".."} or any(
+            char in '/\\:"' or ord(char) < 32 or ord(char) == 127 for char in filename
+        ):
+            filename = name.rsplit("/", 1)[-1]
         return FileResponse(
-            path, stat_result=info, media_type=media_type, filename=name.rsplit("/", 1)[-1],
+            path, stat_result=info, media_type=media_type, filename=filename,
             content_disposition_type=disposition,
             headers={"Cache-Control": "private, no-cache", "X-Content-Type-Options": "nosniff"},
         )

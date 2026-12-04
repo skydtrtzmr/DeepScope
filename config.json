@@ -5,6 +5,6 @@
   "frontend_dir": "./frontend/dist-knowledge-base/",
   "attachments": {
     "directory": "./attachments/",
-    "url_path": "assets"
+    "url_path": "FileAssets"
   }
 }

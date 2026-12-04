@@ -53,6 +53,13 @@ export function address(domain: string, id: string, folder = false) {
   return '?' + new URLSearchParams({ knowledge: domain, [folder ? 'folder' : 'page']: id });
 }
 
+export function configAddress(domain?: string, folder?: string) {
+  const params = new URLSearchParams({ 'knowledge-config': '' });
+  if (domain !== undefined) params.set('domain', domain);
+  if (folder !== undefined) params.set('folder', folder);
+  return '?' + params;
+}
+
 export function dimensionAddress(domain: string, field: string, value: string, scope?: string, path: DimensionPath = [], matchFirstAny = false) {
   const params: Record<string, string> = { knowledge: domain, dimension: field, value };
   if (scope) params.scope = scope;
@@ -161,19 +168,27 @@ export function useLocation() {
   return useSyncExternalStore(subscribeLocation, () => currentLocation);
 }
 
+export const htmlAnchorPrefix = 'knowledge-html-';
+
+export function scrollToKnowledgeAnchor(container: HTMLElement, fragment: string, prefix = '') {
+  if (!fragment) return false;
+  let id = fragment;
+  try { id = decodeURIComponent(fragment); } catch { /* Keep malformed fragments literal. */ }
+  const anchor = container.querySelector('#' + CSS.escape(prefix + id))
+    ?? container.querySelector('#' + CSS.escape(prefix + htmlAnchorPrefix + id))
+    ?? (prefix ? container.querySelector('#' + CSS.escape(htmlAnchorPrefix + id)) : null);
+  if (!anchor) return false;
+  for (let details = anchor.parentElement?.closest('details'); details && container.contains(details); details = details.parentElement?.closest('details')) {
+    details.open = true;
+  }
+  anchor.scrollIntoView({ block: 'start' });
+  return true;
+}
+
 export function restoreScroll(key: string, element: HTMLElement | null) {
   if (!element) return;
   const saved = scrollPositions.get(key);
-  if (saved === undefined && location.hash) {
-    try {
-      const id = decodeURIComponent(location.hash.slice(1));
-      const heading = element.querySelector('#' + CSS.escape(id));
-      if (heading) {
-        heading.scrollIntoView({ block: 'start' });
-        return;
-      }
-    } catch { /* malformed hash */ }
-  }
+  if (saved === undefined && scrollToKnowledgeAnchor(element, location.hash.slice(1))) return;
   element.scrollTop = saved ?? 0;
 }
 
@@ -268,11 +283,21 @@ export function isFolderPath(path: string): boolean {
 }
 
 export function attachmentUrl(href: string, prefix?: string | null) {
-  if (!prefix || href.startsWith('//')) return null;
+  if (!prefix || /^(?:[a-z][a-z\d+.-]*:|\/\/|[?#])/i.test(href)) return null;
   const path = '/' + href.replace(/^(?:\.\.?\/)+/, '').replace(/^\//, '');
-  if (!path.startsWith(prefix + '/')) return null;
   const url = new URL(path, 'https://knowledge.local');
-  return url.pathname.startsWith(prefix + '/') ? url.pathname + url.search + url.hash : null;
+  if (!url.pathname.startsWith(prefix + '/')) return null;
+  return href.startsWith('/') ? href : url.pathname + url.search + url.hash;
+}
+
+export function localAttachmentDownload(href: string, prefix: string | null | undefined, filename: string | boolean) {
+  if (!prefix || !URL.canParse(href, window.location.href)) return;
+  const file = attachmentUrl(href, prefix);
+  const url = new URL(file ?? href, window.location.href);
+  if (url.origin !== window.location.origin || !url.pathname.startsWith(prefix + '/')) return;
+  url.searchParams.set('download', 'true');
+  if (typeof filename === 'string' && filename) url.searchParams.set('filename', filename);
+  return file ? url.pathname + url.search + url.hash : url.href;
 }
 
 export function useKnowledgeLinks(domain: string, folder?: string | null) {
@@ -289,11 +314,12 @@ export function useKnowledgeLinks(domain: string, folder?: string | null) {
     const url = new URL(href, 'https://knowledge.local' + (folder || '/').replace(/\/$/, '') + '/');
     const path = decodeURIComponent(url.pathname);
     const name = path.split('/').pop()?.replace(/\.(md|html)$/i, '') || '';
+    const folderPath = path.replace(/\/index(?:\.md|\.html)?$|\/$/i, '') || '/';
+    if (href.startsWith('/') && !/\.(md|html)$/i.test(path) && !isFolderPath(folderPath)) return href;
     const pageId = resolvePageId(name);
     if (pageId) return address(domain, pageId) + url.hash;
-    const folderPath = path.replace(/\/index(?:\.md|\.html)?$|\/$/i, '') || '/';
-    if (isFolderPath(folderPath)) return address(domain, folderPath, true);
-    return address(domain, name);
+    if (isFolderPath(folderPath)) return address(domain, folderPath, true) + url.hash;
+    return address(domain, name) + url.hash;
   }, [domain, folder, attachmentPrefix]);
   return { link, attachmentPrefix };
 }
@@ -316,6 +342,10 @@ export function prefetch(queryClient: ReturnType<typeof useQueryClient>, domain:
 
 export function Link({ to, domain, ...rest }: { to: string; domain: string } & Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'>) {
   const queryClient = useQueryClient();
+  if (/^(?:https?:|\/\/)/i.test(to) && URL.canParse(to, window.location.href)
+      && new URL(to, window.location.href).origin !== window.location.origin) {
+    return <a {...rest} href={to} target="_blank" rel="noopener noreferrer" />;
+  }
   const internal = to.startsWith('?') || to.startsWith('#');
   const warm = () => { if (to.startsWith('?')) prefetch(queryClient, domain, to); };
   return <a {...rest} href={to} onMouseEnter={warm} onFocus={warm} onClick={e => {
@@ -335,8 +365,8 @@ export function knowledgePageTarget(href: string) {
   if (domain && pageId) return { domain, pageId };
 }
 
-export function PageTitleLink({ domain, to, pageId, label, readOnly = false }: { domain: string; to: string; pageId: string; label: string; readOnly?: boolean }) {
+export function PageTitleLink({ domain, to, pageId, label, readOnly = false, id }: { domain: string; to: string; pageId: string; label: string; readOnly?: boolean; id?: string }) {
   const page = useQuery({ ...pageQuery(domain, false, pageId), retry: false });
   const title = page.data?.title?.trim() || label;
-  return readOnly ? <>{title}</> : <Link domain={domain} to={to}>{title}</Link>;
+  return readOnly ? <>{title}</> : <Link domain={domain} to={to} id={id}>{title}</Link>;
 }

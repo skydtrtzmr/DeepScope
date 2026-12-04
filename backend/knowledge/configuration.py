@@ -25,9 +25,12 @@ def initialize(db):
         folder_depth INTEGER NOT NULL DEFAULT 1,
         min_group_size INTEGER NOT NULL DEFAULT 1,
         show_files INTEGER NOT NULL DEFAULT 1,
+        hidden_folders TEXT NOT NULL DEFAULT '[]',
         related_expansion_threshold INTEGER NOT NULL DEFAULT 10,
         graph_settings TEXT
     )""")
+    if "hidden_folders" not in {row[1] for row in db.execute("PRAGMA table_info(kb_domain_config)")}:
+        db.execute("ALTER TABLE kb_domain_config ADD COLUMN hidden_folders TEXT NOT NULL DEFAULT '[]'")
     db.execute("""CREATE TABLE IF NOT EXISTS kb_subject_config (
         id TEXT PRIMARY KEY NOT NULL,
         domain TEXT NOT NULL REFERENCES kb_domain_config(domain) ON DELETE CASCADE,

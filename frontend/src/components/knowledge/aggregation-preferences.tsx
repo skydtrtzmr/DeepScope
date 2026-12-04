@@ -7,18 +7,36 @@ import { base, read, dimensionsQuery, useChildren, useFolderTitle } from './util
 
 const DEFAULT_EXPANSION_THRESHOLD = '10';
 
-const Preferences = createContext<{ relatedThreshold: string; setRelatedThreshold: (value: string) => void; showFiles: boolean; setShowFiles: (show: boolean) => void; orders: Record<string, string[]>; save: (scope: string, order?: string[]) => void }>({ relatedThreshold: DEFAULT_EXPANSION_THRESHOLD, setRelatedThreshold: () => {}, showFiles: true, setShowFiles: () => {}, orders: {}, save: () => {} });
+type DirectoryOptions = { orders: Record<string, string[]>; show_files: boolean; threshold: number; hidden_folders: string[] };
+type PreferencesValue = {
+  relatedThreshold: string;
+  setRelatedThreshold: (value: string) => void;
+  showFiles: boolean;
+  setShowFiles: (show: boolean) => void;
+  hiddenFolders: ReadonlySet<string> | undefined;
+  saveHiddenFolders: (folders: string[], onSuccess: () => void, onError: (error: Error) => void) => void;
+  directorySettingsBusy: boolean;
+  orders: Record<string, string[]>;
+  save: (scope: string, order?: string[]) => void;
+};
+const Preferences = createContext<PreferencesValue>({
+  relatedThreshold: DEFAULT_EXPANSION_THRESHOLD, setRelatedThreshold: () => {},
+  showFiles: true, setShowFiles: () => {}, hiddenFolders: new Set(), saveHiddenFolders: () => {},
+  directorySettingsBusy: false, orders: {}, save: () => {},
+});
 
 export function AggregationPreferences({ domain, children }: { domain: string; children: ReactNode }) {
-  type Options = {orders:Record<string,string[]>; show_files:boolean; threshold:number};
   const client = useQueryClient();
   const queryKey = ['directory-settings',domain];
   const url = base+'/'+encodeURIComponent(domain)+'/directory-settings';
-  const query = useQuery({queryKey, queryFn:({signal})=>read<Options>(url,signal), staleTime:Infinity});
+  const query = useQuery({queryKey, queryFn:({signal})=>read<DirectoryOptions>(url,signal), staleTime:Infinity});
   const change = useMutation({ scope:{id:url}, mutationFn:async (patch:object) => {
     const response = await fetch(url,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(patch)});
-    if(!response.ok) throw new Error('目录设置保存失败');
-    return await response.json() as Options;
+    if (!response.ok) {
+      const error = await response.json().catch(() => null);
+      throw new Error(typeof error?.detail === 'string' ? error.detail : '目录设置保存失败');
+    }
+    return await response.json() as DirectoryOptions;
   },onSuccess:options=>client.setQueryData(queryKey,options)});
   const [editingThreshold, editThreshold] = useState<string>();
   const relatedThreshold = editingThreshold ?? String(query.data?.threshold ?? DEFAULT_EXPANSION_THRESHOLD);
@@ -28,7 +46,14 @@ export function AggregationPreferences({ domain, children }: { domain: string; c
   }
   const save = (scope:string,order?:string[])=>change.mutate({scope,order:order ?? null});
   const setShowFiles = (value:boolean)=>change.mutate({show_files:value});
-  return <Preferences.Provider value={{orders:query.data?.orders ?? {},save,showFiles:query.data?.show_files ?? true,setShowFiles,relatedThreshold,setRelatedThreshold}}>
+  const hiddenFolders = useMemo(() => query.isPending ? undefined : new Set(query.data?.hidden_folders),
+    [query.isPending, query.data?.hidden_folders]);
+  const saveHiddenFolders = (folders: string[], onSuccess: () => void, onError: (error: Error) => void) =>
+    change.mutate({hidden_folders: folders}, {onSuccess, onError});
+  return <Preferences.Provider value={{
+    orders:query.data?.orders ?? {},save,showFiles:query.data?.show_files ?? true,setShowFiles,relatedThreshold,
+    setRelatedThreshold, hiddenFolders, saveHiddenFolders, directorySettingsBusy: query.isPending || change.isPending,
+  }}>
     {(query.error || change.error) && <p role="alert">{(query.error ?? change.error)?.message}</p>}{children}
   </Preferences.Provider>;
 }
@@ -43,8 +68,28 @@ export function useAggregationOrders() {
 }
 
 export function useDirectoryVisibility() {
-  const { showFiles, setShowFiles } = useContext(Preferences);
-  return { showFiles, setShowFiles };
+  const { showFiles, setShowFiles, hiddenFolders } = useContext(Preferences);
+  return { showFiles, setShowFiles, hiddenFolders };
+}
+
+function HiddenFoldersSetting() {
+  const { hiddenFolders, saveHiddenFolders, directorySettingsBusy } = useContext(Preferences);
+  const [draft, setDraft] = useState<string>();
+  const [error, setError] = useState('');
+  return <div className="hidden-folders-setting">
+    <label htmlFor="knowledge-hidden-folders">隐藏文件夹</label>
+    <textarea id="knowledge-hidden-folders" rows={3} placeholder="/附件"
+      aria-describedby="knowledge-hidden-folders-hint" disabled={directorySettingsBusy}
+      value={draft ?? [...(hiddenFolders ?? [])].join('\n')} onChange={e => { setDraft(e.target.value); setError(''); }} />
+    <small id="knowledge-hidden-folders-hint">每行填写一个相对于业务域根目录的路径。清空并保存可恢复显示。</small>
+    <button type="button" disabled={draft === undefined || directorySettingsBusy} onClick={() => {
+      if (draft === undefined) return;
+      setError('');
+      saveHiddenFolders(draft.split('\n').map(path => path.trim()).filter(Boolean),
+        () => setDraft(undefined), failure => setError(failure.message));
+    }}>保存隐藏文件夹</button>
+    {error && <p role="alert">{error}</p>}
+  </div>;
 }
 
 export function useAggregation(domain: string, folder: string, enabled = true) {
@@ -125,6 +170,7 @@ export function AggregationPanel({ domain, folder }: { domain: string; folder: s
       <label className="aggregation-directory-files">
         <input type="checkbox" checked={showFiles} onChange={e => setShowFiles(e.target.checked)} /> 目录树显示文件
       </label>
+      <HiddenFoldersSetting key={domain} />
       <div className="related-expansion-setting">
         <label htmlFor="related-expansion-threshold">关联页面自动展开阈值</label>
         <input id="related-expansion-threshold" type="number" min={0} step={1} inputMode="numeric"

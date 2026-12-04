@@ -228,9 +228,8 @@ ul.toc-content .depth-3{padding-left:3rem}
 .search-item.selected{background:var(--knowledge-hover,#e7f0f7)}
 .search-badge{
   align-self:flex-start;font-size:11px;line-height:1;padding:2px 7px;border-radius:4px;
-  background:var(--knowledge-raised,#e2e8ee);color:var(--knowledge-link,#41546b);
+  background:var(--knowledge-hover,#dbe6d8);color:var(--knowledge-muted,#3f6b46);
 }
-.search-badge.folder{background:var(--knowledge-hover,#dbe6d8);color:var(--knowledge-muted,#3f6b46)}
 .search-item-title{font-size:14.5px;font-weight:500;color:var(--knowledge-text,#212529);line-height:1.4;word-break:break-word}
 .search-item-excerpt{font-size:13px;color:var(--knowledge-muted,#6c757d);line-height:1.45;word-break:break-word}
 .search-results mark,.search-preview mark{
@@ -431,6 +430,10 @@ ul.toc-content .depth-3{padding-left:3rem}
 .related-expansion-setting{display:grid;grid-template-columns:minmax(0,1fr) 60px;align-items:center;gap:5px 8px;margin-top:10px}
 .related-expansion-setting input{width:100%;padding:3px 5px;border:1px solid var(--knowledge-border,#d7e0e8);border-radius:5px}
 .related-expansion-setting small{grid-column:1/-1;color:var(--knowledge-link,#506274);font-size:12px}
+.hidden-folders-setting{display:grid;gap:5px;margin-top:10px}
+.hidden-folders-setting textarea{width:100%;padding:4px 6px;resize:vertical;background:var(--knowledge-surface,#fff);color:inherit;border:1px solid var(--knowledge-border,#d7e0e8);border-radius:5px}
+.hidden-folders-setting small{color:var(--knowledge-link,#506274);font-size:12px}
+.hidden-folders-setting button{justify-self:end}
 .classification-chevron,.classification-icon,.page-item-title svg{flex:none;color:var(--knowledge-link,#5782a8)}
 .classification-value,.page-item-title span{min-width:0;overflow-wrap:anywhere}
 .classification-field{display:inline-block;max-width:38%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle;background:var(--knowledge-raised,#edf3f8);color:var(--knowledge-link,#475f74);padding:1px 6px;border-radius:4px;font-size:12px;font-weight:500}
@@ -461,7 +464,7 @@ ul.toc-content .depth-3{padding-left:3rem}
 .global-graph-content{overflow:auto;padding:0 18px 14px}
 .global-graph-content .folder-scope-graph{max-width:none}
 .global-graph-content .dim-subgraph{height:clamp(230px,65dvh,700px)}
-@media(max-width:520px){.knowledge-view-tools{gap:0}.knowledge-reader header>strong{min-width:0;overflow-wrap:anywhere}}
+@media(max-width:520px){.knowledge-view-tools{gap:0;flex-wrap:wrap}.knowledge-reader header>strong{min-width:0;overflow-wrap:anywhere}}
 
 .knowledge-reader.dark{
   color-scheme:dark;

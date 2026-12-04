@@ -90,7 +90,7 @@ function Preview({ domain, hit, terms }: { domain: string; hit: SearchHit | null
   if (!hit) return <div className="search-preview" aria-hidden="true" />;
   return (
     <div className="search-preview">
-      <span className={'search-badge ' + hit.kind}>{hit.kind === 'folder' ? '目录' : '页面'}</span>
+      {hit.kind === 'folder' && <span className="search-badge">目录</span>}
       <h4>{hit.title}</h4>
       {page ? <>
         <NoteProperties key={hit.kind + ':' + hit.id} frontmatter={page.frontmatter} displayFields={page.display_fields} domain={domain} link={link} preview />
@@ -173,7 +173,7 @@ export function SearchOverlay({ domain, initialQuery, onClose }: { domain: strin
                     onMouseEnter={() => setSelected(i)}
                     onClick={() => open(hit)}
                   >
-                    <span className={'search-badge ' + hit.kind}>{hit.kind === 'folder' ? '目录' : '页面'}</span>
+                    {hit.kind === 'folder' && <span className="search-badge">目录</span>}
                     <span className="search-item-title"><Marked text={hit.title_marked} /></span>
                     {hit.excerpt && <span className="search-item-excerpt"><Marked text={hit.excerpt} /></span>}
                   </li>
