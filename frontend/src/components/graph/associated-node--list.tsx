@@ -62,14 +62,15 @@ export function AssociatedNodeList() {
 type RelatedNodeListProps = {
   relatedNodes: RelatedNodeDetail[]; selectedNodeId: string | null; highlightedNodeId: string | null;
   selectNode: (id: string) => void; highlightNode: (id: string | null) => void;
-  categoryFilter: string[]; setCategoryFilter: (items: string[]) => void;
+  categoryFilter: string[]; setCategoryFilter?: (items: string[]) => void;
   categoryOptions: string[]; categoryColorMap: Map<string, string>;
+  title?: string; showDepth?: boolean;
 };
 
 export function RelatedNodeList({ relatedNodes, selectedNodeId, highlightedNodeId, selectNode, highlightNode,
-  categoryFilter, setCategoryFilter, categoryOptions, categoryColorMap }: RelatedNodeListProps) {
+  categoryFilter, setCategoryFilter, categoryOptions, categoryColorMap, title = '关联实体', showDepth = true }: RelatedNodeListProps) {
   const parentRef = useRef<HTMLDivElement>(null);
-  const [sortField, setSortField] = useState<SortField>('depth');
+  const [sortField, setSortField] = useState<SortField>(showDepth ? 'depth' : 'label');
   const [sortAsc, setSortAsc] = useState(true);
   const [sortMenuOpen, setSortMenuOpen] = useState(false);
   const [catMenuOpen, setCatMenuOpen] = useState(false);
@@ -142,10 +143,10 @@ export function RelatedNodeList({ relatedNodes, selectedNodeId, highlightedNodeI
   return (
     <div className="flex flex-col h-full">
       <div className="flex items-center justify-between px-4 py-2 border-b bg-muted/30">
-        <h3 className="font-semibold text-sm">关联实体 <span className="font-normal text-muted-foreground ml-4">数量：{filteredNodes.length}</span></h3>
+        <h3 className="font-semibold text-sm">{title} <span className="font-normal text-muted-foreground ml-2">{filteredNodes.length}</span></h3>
         <div className="flex items-center gap-1.5">
           {/* 类别过滤 */}
-          {categoryOptions.length > 1 && (
+          {setCategoryFilter && categoryOptions.length > 1 && (
             <div className="relative" ref={catMenuRef}>
               <button
                 className={cn(
@@ -218,7 +219,7 @@ export function RelatedNodeList({ relatedNodes, selectedNodeId, highlightedNodeI
 
             {sortMenuOpen && (
               <div className="absolute right-0 top-full mt-1 w-32 rounded-md border bg-card shadow-lg z-50 py-1">
-                {SORT_OPTIONS.map((opt) => (
+                {SORT_OPTIONS.filter(opt => showDepth || opt.value !== 'depth').map((opt) => (
                   <button
                     key={opt.value}
                     className={cn(
@@ -307,9 +308,9 @@ export function RelatedNodeList({ relatedNodes, selectedNodeId, highlightedNodeI
                       {/* 标题行 */}
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-medium text-sm truncate">{node.label}</span>
-                        <Badge variant="outline" className="text-xs px-1.5 py-0">
+                        {showDepth && <Badge variant="outline" className="text-xs px-1.5 py-0">
                           深度 {node.depth}
-                        </Badge>
+                        </Badge>}
                       </div>
 
                       {/* 关系标签 */}

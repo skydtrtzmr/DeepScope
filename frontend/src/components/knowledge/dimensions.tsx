@@ -1,16 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useQueries, useQuery, type UseQueryResult } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueries, useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { Network, X } from 'lucide-react';
 import { GraphMembers, nodeName } from './graph-members';
-import { subjectTitle } from './graph-data';
+import { pageNode, subjectTitle } from './graph-data';
 import { GraphWorkspace } from '../graph/graph-workspace';
 import { ExplorerCanvas } from '../graph/explorer-canvas';
+import { EntityDetail } from '../graph/entity-detail';
+import { RelatedNodeList } from '../graph/associated-node--list';
 import { useAggregationOrders, useSubjectColors } from './aggregation-preferences';
 import { useGraphPreferences } from './graph-preferences';
 import { ClassificationContents } from './folder-listing';
 import type { Projection, ViewNode } from '@/types/graph-view';
-import { groupRelatedEntities } from '@/lib/related-nodes';
-import { address, base, classificationAddress, dimensionAddress, dimensionValueQuery, pageQuery, Link, navigate, read, subjectKey, type DimensionPath, type ScopeGraphResponse, } from './util';
+import { getRelatedNodes } from '@/lib/related-nodes';
+import { selectionStates } from '@/lib/graph-presentation';
+import { getNodeColor } from '@/lib/graph-color';
+import { appendScopeBatches, scopeRelationId, takeScopeBatch, type ScopeBatch } from '@/lib/scope-graph';
+import { address, base, classificationAddress, dimensionAddress, dimensionValueQuery, neighborsQuery, pageQuery, Link, navigate, read, subjectKey, type DimensionPath, type NeighborPage, type ScopeGraphResponse } from './util';
 
 
 /** scope 转展示名：取路径最后一段（“任务/年度” → “年度”）。 */
@@ -24,13 +29,31 @@ function combineBranches(results: UseQueryResult<ScopeGraphResponse>[]) {
 }
 
 const NODE_LIMIT = 100;
+const EMPTY_NEIGHBOR_PAGES: NeighborPage[] = [];
 
-function ScopeGraph({ data, domain, contextId, path, matchFirstAny, title, expandedOnly, externalOpen, onDismiss }: {
-  title: string; expandedOnly?: boolean; externalOpen?: boolean; onDismiss?: () => void;
+function availableNeighbors(source: string, pages: NeighborPage[]): ScopeBatch {
+  return {
+    source,
+    nodes: pages.flatMap(page => page.nodes.map(node => pageNode(node, 0))),
+    edges: pages.flatMap(page => page.edges.filter(edge => edge.type !== 'tag').map(({ source, target }) => ({
+      source, target, id: scopeRelationId(source, target), kind: 'relation',
+    }))),
+  };
+}
+
+function ScopeGraph({ data, domain, contextId, path, matchFirstAny, title, global, expandedOnly, externalOpen, onDismiss }: {
+  title: string; global?: boolean; expandedOnly?: boolean; externalOpen?: boolean; onDismiss?: () => void;
   data: ScopeGraphResponse; domain: string; contextId: string; path: DimensionPath; matchFirstAny: boolean;
 }) {
   const colors = useSubjectColors(domain);
   const [selected, select] = useState<string | null>(null);
+  const [hover, setHover] = useState<string | null>(null);
+  const [filter, setFilter] = useState<string[]>([]);
+  const [batches, setBatches] = useState<ScopeBatch[]>([]);
+  const exploration = useRef<symbol | null>(null);
+  const [exploring, setExploring] = useState(false);
+  const [exploreError, setExploreError] = useState('');
+  useEffect(() => () => { exploration.current = null; }, []);
 
   const dialog = useRef<HTMLDialogElement>(null);
   const [large, setLarge] = useState(!!expandedOnly);
@@ -78,7 +101,7 @@ function ScopeGraph({ data, domain, contextId, path, matchFirstAny, title, expan
       for (const e of graph.subgraph.edges) {
         const source = ids.get(e.source), target = ids.get(e.target);
         if (!source || !target) continue;
-        const id = JSON.stringify([source, target]);
+        const id = scopeRelationId(source, target);
         edges.set(id, { id, source, target, kind: 'relation', label: e.count ? e.count + ' 条引用' : undefined });
       }
       for (const id of ids.values()) {
@@ -87,17 +110,72 @@ function ScopeGraph({ data, domain, contextId, path, matchFirstAny, title, expan
       }
     };
     add(data, path);
-    return { view: { nodes: [...nodes.values()], edges: [...edges.values()], total: data.count, rootId: '' }, branches, branchData, shown };
-  }, [data, path, expanded, children.data]);
+    const subjects = new Map([...branches].filter(([id]) => nodes.get(id)?.subjectGroup).map(([id, branch]) => [branch.folder, id]));
+    const baseView = { nodes: [...nodes.values()], edges: [...edges.values()], total: data.count, rootId: '' };
+    return { view: appendScopeBatches(baseView, batches, subjects, NODE_LIMIT), branches, branchData, shown };
+  }, [data, path, expanded, children.data, batches]);
   const selectedNode = view.nodes.find(n => n.id === selected);
+  const selectedEntity = selectedNode?.kind === 'entity' ? selectedNode : undefined;
+  const neighborOptions = neighborsQuery(domain, selectedEntity?.id ?? '');
+  const neighbors = useInfiniteQuery({ ...neighborOptions, enabled: !!global && large && !!selectedEntity });
+  const pages = neighbors.data?.pages ?? EMPTY_NEIGHBOR_PAGES;
+  const nextNeighbors = useMemo(() => selectedEntity && takeScopeBatch(view, availableNeighbors(selectedEntity.id, pages), batchSize, NODE_LIMIT),
+    [batchSize, pages, selectedEntity, view]);
   const remainingSlots = NODE_LIMIT - view.nodes.length;
   const atLimit = remainingSlots === 0;
   const nextBatchSize = Math.min(batchSize, remainingSlots);
-  const expansionDisabled = atLimit || preferences.isPending || children.pending;
+  const busy = exploring || preferences.isPending || children.pending;
+  const expansionDisabled = atLimit || busy;
+  function stopExploring() {
+    exploration.current = null;
+    setExploring(false);
+    setExploreError('');
+  }
+  function choose(id: string | null) {
+    if (id !== selected) stopExploring();
+    select(id);
+    setHover(null);
+    if (!id) setFilter([]);
+  }
+  function reset() {
+    stopExploring();
+    setExpanded({});
+    setBatches([]);
+    setFilter([]);
+    choose(null);
+  }
+  async function explore() {
+    if (!selectedEntity || exploration.current || busy) return;
+    const operation = Symbol();
+    exploration.current = operation;
+    setExploring(true);
+    setExploreError('');
+    try {
+      let batch = nextNeighbors;
+      let more = neighbors.hasNextPage;
+      while ((batch?.nodes.length ?? 0) < nextBatchSize && more) {
+        const result = await neighbors.fetchNextPage({ throwOnError: true, cancelRefetch: false });
+        if (exploration.current !== operation) return;
+        batch = takeScopeBatch(view, availableNeighbors(selectedEntity.id, result.data?.pages ?? []), batchSize, NODE_LIMIT);
+        more = result.hasNextPage;
+      }
+      if (batch?.nodes.length) {
+        const addition = batch;
+        setBatches(old => [...old, addition]);
+      }
+    } catch (error) {
+      if (exploration.current === operation) setExploreError((error as Error).message);
+    } finally {
+      if (exploration.current === operation) {
+        exploration.current = null;
+        setExploring(false);
+      }
+    }
+  }
   function toggle(node: ViewNode) {
     const branch = branches.get(node.id);
     if (!branch) return;
-    select(node.id);
+    choose(node.id);
     setExpanded(old => {
       if (!old[node.id]) {
         if (expansionDisabled) return old;
@@ -120,67 +198,90 @@ function ScopeGraph({ data, domain, contextId, path, matchFirstAny, title, expan
     if (branch && !branch.path.length) return address(domain, branch.folder, true);
     return branch ? classificationAddress(domain, branch.folder, branch.path, matchFirstAny) : address(domain, node.id);
   }
+  const graphData = useMemo(() => ({ nodes: view.nodes.map(node => ({ ...node,
+    category: node.entity?.typeLabel, style: { fill: colors.get(node.entity?.type ?? '') ?? getNodeColor(node.entity?.type) },
+  })), edges: view.edges }), [view, colors]);
+  const traversal = useMemo(() => ({ nodes: graphData.nodes, edges: graphData.edges.filter(edge => selectedNode?.kind === 'group'
+    ? edge.kind === 'membership' && edge.source === selectedNode.id : edge.kind === 'relation') }), [graphData, selectedNode]);
+  const range = useMemo(() => selectedNode && getRelatedNodes(traversal, selectedNode.id,
+    selectedNode.kind === 'group' ? Infinity : preferences.data?.neighbors ?? 99,
+    selectedNode.kind === 'group' ? 1 : preferences.data?.depth ?? 2), [selectedNode, traversal, preferences.data]);
+  const categories = useMemo(() => new Map(graphData.nodes.flatMap(node => node.category ? [[node.category, node.style.fill]] : [])), [graphData]);
+  const elementStates = useMemo(() => selectionStates(graphData, selectedNode?.id ?? null, hover,
+    range ? range.visibleData : null, range ? range.treeEdgeIds : undefined, selectedEntity ? filter : []), [graphData, selectedNode, hover, range, selectedEntity, filter]);
   const canvas = <ExplorerCanvas
-            categoryColors={colors} frameBeforeEntry wheelZoom={false} controls
+            categoryColors={colors} frameBeforeEntry wheelZoom={large} controls nodeLabelFontSize={14}
             key={contextId}
             contextId={contextId}
             view={view}
-            selectedId={selected}
-            onSelect={(node: ViewNode) => select(old => old === node.id ? null : node.id)}
+            selectedId={selectedNode?.id ?? null}
+            elementStates={elementStates}
+            onHover={setHover}
+            onSelect={node => choose(selected === node.id ? null : node.id)}
             onToggle={toggle}
-            onOpen={node => navigate(nodeAddress(node))}
-            onClear={() => select(null)}
+            onOpen={node => { dialog.current?.close(); navigate(nodeAddress(node)); }}
+            onClear={() => choose(null)}
           />;
   const branch = selectedNode && branches.get(selectedNode.id);
   const selectedSubgraph = selectedNode && branchData.get(selectedNode.id)?.subgraph;
   const visibleMembers = selectedNode ? shown.get(selectedNode.id) ?? 0 : 0;
   const more = selectedNode && selectedSubgraph && visibleMembers < selectedSubgraph.nodes.length &&
-    <button disabled={expansionDisabled} onClick={() => setExpanded(old => {
+    <button disabled={expansionDisabled} title={`已展开 ${visibleMembers} / ${selectedSubgraph.nodes.length} 个分类或实体`} onClick={() => setExpanded(old => {
       const entry = old[selectedNode.id];
       return entry ? { ...old, [selectedNode.id]: { ...entry, limit: entry.limit + nextBatchSize } } : old;
-    })}>加载更多（已显示 {visibleMembers} / {selectedSubgraph.nodes.length}）</button>;
-  const graphMessage = atLimit ? `已达 ${NODE_LIMIT} 个节点。可收起分类腾出空间，或打开分类详情查看。`
-    : data.subgraph.truncated || selectedSubgraph?.truncated ? '还有节点可在详情页查看。' : '';
-  const status = (graphMessage || children.loading || children.error) && <>
-    {graphMessage && <span role="status">{graphMessage}</span>}
-    {children.loading && <span role="status">正在加载分类…</span>}
-    {children.error && <span role="alert">{children.error}</span>}
-  </>;
-  const detail = useQuery({ ...pageQuery(domain, false, selected ?? ''), enabled: large && selectedNode?.kind === 'entity' });
-  const neighbors = new Set(view.edges.filter(edge => edge.kind === 'relation').flatMap(edge => edge.source === selected ? [edge.target] : edge.target === selected ? [edge.source] : []));
-  const peers = view.nodes.filter(node => neighbors.has(node.id));
-  const peerGroups = groupRelatedEntities(peers, node => node.entity?.typeLabel);
+    })}>加载更多</button>;
+  const errorMessage = children.error || exploreError;
+  const graphMessage = atLimit ? `画布已达 ${NODE_LIMIT} 个节点，可收起分类腾出空间。`
+    : children.loading ? '正在加载分类…' : exploring ? '正在探索关联节点…'
+    : data.subgraph.truncated ? `初始画布展示前 ${data.subgraph.nodes.length} 个节点。` : '';
+  const counts = `${view.nodes.length} 个节点，${view.edges.length} 条连线`;
+  const detail = useQuery({ ...pageQuery(domain, false, selectedEntity?.id ?? ''), enabled: large && !!selectedEntity });
+  const fields = (detail.data?.display_fields ?? Object.keys(detail.data?.frontmatter ?? {}))
+    .filter(field => field !== 'title' && detail.data?.frontmatter?.[field] != null);
+  const directPeers = new Set(traversal.edges.flatMap(edge => edge.source === selected ? [edge.target] : edge.target === selected ? [edge.source] : []));
   const toggleButton = selectedNode && branch && <button disabled={!selectedNode.expanded && expansionDisabled}
     onClick={() => toggle(selectedNode)}>{selectedNode.expanded ? '收起分类' : '展开分类'}</button>;
   const actions = selectedNode && <div className="local-graph-actions">
     {toggleButton}
     {more}
-    <Link domain={domain} to={nodeAddress(selectedNode)}>打开详情</Link>
+    {global && selectedEntity && <>
+      <button disabled={busy || neighbors.isFetching || !(nextNeighbors?.nodes.length || (!atLimit && neighbors.hasNextPage))}
+        onClick={() => void explore()}>{exploring ? '正在探索…' : '探索更多'}</button>
+      {neighbors.isError && !neighbors.data && <button onClick={() => void neighbors.refetch()}>重试</button>}
+      <small>已载入 {directPeers.size} / {pages[0]?.total ?? '…'}</small>
+    </>}
+    <Link domain={domain} to={nodeAddress(selectedNode)} onClickCapture={event => {
+      if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) dialog.current?.close();
+    }}>打开详情</Link>
+    {selectedSubgraph && <small>已展开 {visibleMembers} / {selectedSubgraph.nodes.length}</small>}
   </div>;
   return <>
     {!expandedOnly && data.count > 0 && <div className="graph-outer dim-subgraph">
-      <div className="knowledge-graph">{canvas}</div>
+      <div className="knowledge-graph">{!large && canvas}</div>
       <button className="scope-enlarge" title="放大图谱" aria-label="放大图谱" onClick={() => setLarge(true)}><Network size={17} /></button>
     </div>}
-    <dialog ref={dialog} aria-label={title} className="knowledge-graph-dialog" onClose={() => { setLarge(false); onDismiss?.(); }}>
+    <dialog ref={dialog} aria-label={title} className="knowledge-graph-dialog" onClose={() => { stopExploring(); setLarge(false); onDismiss?.(); }}>
       {large && <>
-        <div className="local-graph-heading"><Network size={19}/><h2>{title}</h2><small>{view.nodes.length} 个节点{view.edges.length > 0 && '，' + view.edges.length + ' 条连线'}</small><button onClick={() => { setExpanded({}); select(null); }}>重置图谱</button><button aria-label="关闭图谱" onClick={() => dialog.current?.close()}><X size={18}/></button></div>
-        {status && <div className="local-graph-toolbar">{status}</div>}
-        <GraphWorkspace canvas={canvas} detail={selectedNode ? <>
-          <h3>{nodeName(selectedNode)} {branch && <small>{selectedNode.count} 个实体</small>}</h3>
-          {actions}
-          {selectedNode.kind === 'entity' && detail.data && <details><summary>属性</summary><dl>{Object.entries(detail.data.frontmatter ?? {}).filter(([key]) => key !== 'title').map(([key,value]) => <div key={key} className="local-graph-field"><dt>{key}</dt><dd>{String(value)}</dd></div>)}</dl></details>}
-        </> : <p>选择节点查看详情</p>} related={selectedNode?.kind === 'group' ? <GraphMembers view={view} node={selectedNode} select={select} /> : selectedNode && <div className="scope-peer-list">
-          <h3>关联实体 <small>{peers.length}</small></h3>
-          {peerGroups.map(([category, nodes]) => <section key={category}>
-            <h4 className="px-1.5 pt-2 pb-1 text-xs font-semibold text-muted-foreground">{category} <small>{nodes.length}</small></h4>
-            {nodes.map(node => <button key={node.id} onClick={() => select(node.id)}>{node.label}</button>)}
-          </section>)}
-        </div>} />
+        <div className="local-graph-heading"><Network size={19} aria-hidden="true"/><h2>{title}</h2><button className="local-graph-close" aria-label="关闭图谱" onClick={() => dialog.current?.close()}><X size={18}/></button></div>
+        <div className="local-graph-toolbar scope-graph-toolbar">
+          <span role={errorMessage ? 'alert' : 'status'} title={errorMessage || graphMessage || undefined}>{counts}{(errorMessage || graphMessage) && ` · ${errorMessage || graphMessage}`}</span>
+          <button onClick={reset}>重置图谱</button>
+        </div>
+        <GraphWorkspace canvas={canvas} actions={actions} detail={selectedEntity ? <>
+          <EntityDetail key={selectedEntity.id} node={{ id: selectedEntity.id, label: selectedEntity.label, category: selectedEntity.entity?.typeLabel, data: detail.data?.frontmatter }}
+            color={colors.get(selectedEntity.entity?.type ?? '')} directNeighborCount={pages[0]?.total ?? directPeers.size} />
+          {fields.length > 0 && <details><summary>属性</summary><dl>{fields.map(field => <div key={field} className="local-graph-field"><dt>{field}</dt><dd>{String(detail.data?.frontmatter?.[field])}</dd></div>)}</dl></details>}
+          {detail.error && <p role="alert">{detail.error.message}</p>}
+        </> : selectedNode ? <h3><span className="local-graph-dot" style={{ backgroundColor: getNodeColor(nodeName(selectedNode)) }} />{nodeName(selectedNode)} <small>{selectedNode.count} 个实体</small></h3>
+          : <p>选择节点，查看属性和关联范围。</p>}
+          related={selectedNode?.kind === 'group' ? <GraphMembers view={view} node={selectedNode} select={choose} hover={setHover} highlighted={hover} colors={colors} /> : selectedEntity &&
+            <RelatedNodeList relatedNodes={range ? range.relatedNodes : []} selectedNodeId={selectedEntity.id} highlightedNodeId={hover}
+              selectNode={choose} highlightNode={setHover} categoryFilter={filter} setCategoryFilter={setFilter}
+              categoryOptions={[...categories.keys()]} categoryColorMap={categories} />} />
       </>}
     </dialog>
     {!expandedOnly && data.subgraph.nodes.some(node => node.classification) && <p className="dim-status">图谱覆盖 {data.subgraph.represented ?? data.subgraph.nodes.length} / {data.count} 个实体</p>}
-    {!expandedOnly && !large && status && <p className="dim-selected-hint">{status}</p>}
+    {!expandedOnly && !large && (errorMessage || graphMessage) && <p className="dim-selected-hint" role={errorMessage ? 'alert' : 'status'}>{errorMessage || graphMessage}</p>}
     {!expandedOnly && !large && selectedNode && (
       <p className="dim-selected-hint">
         已选中「{selectedNode.label}」 {toggleButton} {more} <Link domain={domain} to={nodeAddress(selectedNode)}>{selectedNode.kind === 'group' ? '打开子分类' : '打开页面'}</Link>
@@ -202,7 +303,7 @@ export function FolderScopeGraph({ domain, folderId, global = false, expandedOnl
 
     {!expandedOnly && <h2 className="folder-group-title">{global ? '全局图谱' : '范围图谱'}</h2>}
     {query.error ? <p role="alert">{query.error.message}</p> : query.data && <>
-      <ScopeGraph title={global ? '全局图谱' : scopeTitle(folderId) + '的范围图谱'} {...{ expandedOnly, externalOpen, onDismiss }} key={JSON.stringify([domain, folderId, orders])} data={query.data} domain={domain} contextId={JSON.stringify([domain, folderId, orders])} path={[]} matchFirstAny={false} />
+      <ScopeGraph title={global ? '全局图谱' : scopeTitle(folderId) + '的范围图谱'} {...{ global, expandedOnly, externalOpen, onDismiss }} key={JSON.stringify([domain, folderId, orders])} data={query.data} domain={domain} contextId={JSON.stringify([domain, folderId, orders])} path={[]} matchFirstAny={false} />
     </>}
   </section>;
 }

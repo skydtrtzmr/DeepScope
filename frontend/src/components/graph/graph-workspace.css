@@ -9,6 +9,9 @@
 .local-graph-heading button,.local-graph-toolbar button,.local-graph-info button,.local-graph-more{display:inline-flex;align-items:center;justify-content:center;gap:5px;border-radius:5px;color:var(--knowledge-link,#285878);min-height:32px;padding:3px 8px;cursor:pointer}
 .local-graph-toolbar{font-size:13px;color:var(--knowledge-link,#516576)}
 .local-graph-toolbar>span{margin-right:auto}
+.scope-graph-toolbar{flex:none;flex-wrap:nowrap;height:52px}
+.scope-graph-toolbar>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.scope-graph-toolbar>button{flex:none;white-space:nowrap}
 .local-graph-toolbar label{display:flex;gap:6px;align-items:center;cursor:pointer}
 .local-graph-toolbar select{min-height:32px;padding:3px 6px;border:1px solid var(--knowledge-border,#c7d2df);border-radius:5px;background:var(--knowledge-surface,#fff);color:var(--knowledge-text,#233e54);cursor:pointer}
 .local-graph-toolbar select:disabled{opacity:.55;cursor:default}

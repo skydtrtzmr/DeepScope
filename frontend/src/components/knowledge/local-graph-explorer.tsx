@@ -172,7 +172,7 @@ export function LocalGraphExplorer({ domain, page, graph, config, groupedView, g
 
           </> : <p>选择节点，查看属性和关联范围。</p>}
         </>}
-      related={!groupingPending && (selected?.kind === 'group' ? <GraphMembers view={view} node={selected} select={id => choose(id, false)} /> : <>
+      related={!groupingPending && (selected?.kind === 'group' ? <GraphMembers view={view} node={selected} select={id => choose(id, false)} hover={setHover} highlighted={hover} colors={colors} /> : <>
           <RelatedNodeList relatedNodes={range?.relatedNodes ?? []} selectedNodeId={selected?.id ?? null} highlightedNodeId={hover}
             selectNode={id => { if (!view.nodes.some(n => n.id === id)) setGrouped(false); choose(id, false); }} highlightNode={setHover} categoryFilter={filter} setCategoryFilter={setFilter}
             categoryOptions={categories} categoryColorMap={colorsByName} />
