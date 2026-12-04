@@ -13,3 +13,6 @@ __pycache__/
 /backend/.venv-knowledge
 /input
 /frontend/dist-knowledge-base
+/deepscope-runtime-*.tar
+/deepscope-runtime-*.tar.sha256
+/FileAssets

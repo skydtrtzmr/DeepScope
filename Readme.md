@@ -2,6 +2,8 @@
 
 Markdown 知识库读取原稿、发布 SQLite 快照，并提供页面、搜索和图谱查询。原版通用图谱也可单独运行，使用自己的演示后端或已有图谱 API。
 
+麒麟服务器使用 Docker 运行环境镜像部署时，按 [Docker 部署文档](./Docker部署.md)操作，包含镜像构建、离线交付、文件挂载及 systemd 服务配置。
+
 - [服务器环境前提](#服务器环境前提)
 - [知识库部署文件清单](#知识库部署文件清单)
 - [Markdown 知识库联网安装与启动](#markdown-知识库联网安装与启动)
@@ -324,7 +326,7 @@ systemd 配置项说明见 [systemd.service](https://www.freedesktop.org/softwar
 | `input_dir` | Markdown 根目录，按业务域分子目录，例如 `input/wte-train/`。 |
 | `data_dir` | 存放主库 `knowledge.db`、正式快照 `snapshots/<业务域>.sqlite` 和构建日志 `build-logs/`。 |
 | `frontend_dir` | 前端构建产物目录，当前配置为 `frontend/dist-knowledge-base/`。省略时后端回退到 `frontend/dist-workbench/`。 |
-| `attachments` | 附件目录和 URL 前缀，当前配置将 `attachments/` 映射到 `/FileAssets/`。省略该项可关闭附件服务。 |
+| `attachments` | 附件目录和 URL 前缀，当前配置将 `FileAssets/` 映射到 `/FileAssets/`。省略该项可关闭附件服务。 |
 
 相对路径以配置文件所在目录为准。`DEEPSCOPE_CONFIG` 可指定配置文件，`DEEPSCOPE_INPUT_DIR` 和 `DEEPSCOPE_DATA_DIR` 可覆盖对应目录。业务域标题、聚合、属性展示与排序通过 API 写入主 SQLite。
 

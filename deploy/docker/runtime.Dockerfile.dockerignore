@@ -1,0 +1,8 @@
+**
+!backend/
+!backend/knowledge/
+!backend/knowledge/requirements.txt
+!deploy/
+!deploy/docker/
+!deploy/docker/runtime.Dockerfile
+!deploy/docker/runtime.Dockerfile.dockerignore

@@ -4,7 +4,7 @@
   "data_dir": "./data/",
   "frontend_dir": "./frontend/dist-knowledge-base/",
   "attachments": {
-    "directory": "./attachments/",
+    "directory": "./FileAssets/",
     "url_path": "FileAssets"
   }
 }
