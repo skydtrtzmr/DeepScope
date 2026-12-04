@@ -12,6 +12,7 @@ import {
 import { AggregationPanel, AggregationPreferences, useAggregation, useAggregationOrders, useSubjectCatalog, useRelatedExpansionThreshold } from './aggregation-preferences';
 import { LOCAL_GRAPH_NODE_LABEL_FONT_SIZE, LocalGraphExplorer, type GraphSettings, type LocalGraphHierarchy } from './local-graph-explorer';
 import { DirectoryTree } from './directory-tree';
+import { DirectorySidebar } from './directory-sidebar';
 import { FolderListing } from './folder-listing';
 import { relatedDirectory, type RelatedDirectory } from './related-page-tree';
 import { DimensionValue, FolderScopeGraph } from './dimensions';
@@ -325,10 +326,10 @@ function Reader({ domain, domainName, header, onOpenSearch, globalOpen, onCloseG
     <header>{header}<AggregationPanel domain={domain} folder={activeFolder ?? '/'} /></header>
     {globalOpen && !(folder && id === '/') && <FolderScopeGraph domain={domain} folderId="/" global expandedOnly onDismiss={onCloseGlobal} />}
     <div className="knowledge-layout" data-has-right={hasRight}>
-    <aside className="sidebar left" aria-label="知识目录">
+    <DirectorySidebar hasRight={hasRight}>
       <SearchButton onOpen={onOpenSearch} />
       <DirectoryTree domain={domain} activeFolder={activeFolder} activePage={folder ? null : id} isFolderPage={folder} activePath={location.path} />
-    </aside>
+    </DirectorySidebar>
     <main ref={main} aria-busy={loading}>
       {!dimensionView && <PageToc key={id} entries={prepared.entries} container={main} />}
       {dimensionView ? (
