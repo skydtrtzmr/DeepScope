@@ -1,7 +1,7 @@
 import { useGraphPreferences } from './graph-preferences';
 import { pageNode, edgeKey, entityGraph, type Batch } from './graph-data';
-import { ArrowLeft, ArrowRight, BookOpen, ChevronRight, Globe, FileText, Folder, Layers, List, Moon, Network, Sun, Tag } from 'lucide-react';
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, createElement, type ReactNode } from 'react';
+import { ArrowLeft, ArrowRight, BookOpen, ChevronDown, ChevronRight, Globe, FileText, Folder, Layers, List, Moon, Network, Sun, Tag } from 'lucide-react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, createElement, type ReactNode } from 'react';
 import { keepPreviousData, useInfiniteQuery, useQueries, useQuery, type UseQueryResult } from '@tanstack/react-query';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -9,17 +9,20 @@ import type { Root, Parent, PhrasingContent } from 'mdast';
 import { ExplorerCanvas, GraphDarkMode } from '../graph/explorer-canvas';
 import type { Projection, ViewNode } from '@/types/graph-view';
 import {
-  address, base, fresh, isFolderPath, Link, navigate, neighborsQuery, pageQuery,
-  read, resolvePageId, restoreScroll, stepHistory, useLocation, type Body, type NeighborPage,
+  address, attachmentUrl, base, fresh, knowledgePageTarget, Link, PageTitleLink, navigate, neighborsQuery, pageQuery,
+  read, restoreScroll, stepHistory, useKnowledgeLinks, useLocation, type Body, type NeighborPage,
 } from './util';
 import { AggregationPanel, AggregationPreferences, useAggregation, useAggregationOrders, useSubjectColors, useRelatedExpansionThreshold } from './aggregation-preferences';
-import { LocalGraphExplorer, type GraphSettings, type LocalGraphHierarchy } from './local-graph-explorer';
+import { LOCAL_GRAPH_NODE_LABEL_FONT_SIZE, LocalGraphExplorer, type GraphSettings, type LocalGraphHierarchy } from './local-graph-explorer';
 import { DirectoryTree } from './directory-tree';
 import { FolderListing } from './folder-listing';
 import { relatedDirectory, type RelatedDirectory } from './related-page-tree';
 import { DimensionValue, FolderScopeGraph } from './dimensions';
 import { SearchButton, SearchOverlay } from './search';
+import { NoteProperties } from './note-properties';
 import './snapshot-reader.css';
+
+type KnowledgeAppConfig = GraphSettings & { knowledgeTitle?: string };
 
 type TocEntry = { depth: number; text: string; id: string };
 
@@ -132,23 +135,21 @@ function Chart({ source }: { source: string }) {
   return <figure>{error && <p role="alert">图表配置错误 · {error}</p>}<div hidden={!!error} ref={host} className="knowledge-chart" aria-label="ECharts 图表" /></figure>;
 }
 
-function attachmentUrl(href: string, prefix?: string | null) {
-  if (!prefix || href.startsWith('//')) return null;
-  const path = '/' + href.replace(/^(?:\.\.?\/)+/, '').replace(/^\//, '');
-  if (!path.startsWith(prefix + '/')) return null;
-  const url = new URL(path, 'https://knowledge.local');
-  return url.pathname.startsWith(prefix + '/') ? url.pathname + url.search + url.hash : null;
-}
-
 // Markdown parsing is the costliest render step: skip it unless the text or link resolution changes.
 const Article = memo(function Article({ source, domain, link, ids, attachmentPrefix }: { source: string; domain: string; link: (href: string) => string; ids: Map<string, string>; attachmentPrefix?: string | null }) {
   const heading = (tag: string) => ({ children }: { children?: ReactNode }) =>
     createElement(tag, { id: ids.get(textOf(children)) }, children);
   return <ReactMarkdown remarkPlugins={remarkPlugins} components={{
     h1: heading('h1'), h2: heading('h2'), h3: heading('h3'), h4: heading('h4'),
-    a: ({ href, children }) => {
-      const file = attachmentUrl(href || '', attachmentPrefix);
-      return <Link domain={domain} to={file || link(href || '')} download={file ? true : undefined}>{children}</Link>;
+    a: ({ href = '', children }) => {
+      const file = attachmentUrl(href, attachmentPrefix);
+      const explicitTarget = !file && knowledgePageTarget(href);
+      const to = file || (explicitTarget ? href : link(href));
+      const target = !file && (explicitTarget || knowledgePageTarget(to));
+      if (target && typeof children === 'string' && children.trim() === target.pageId) {
+        return <PageTitleLink {...target} to={to} label={children} />;
+      }
+      return <Link domain={domain} to={to} download={file ? true : undefined}>{children}</Link>;
     },
     img: ({ node: _node, src, alt, ...props }) =>
       <img {...props} alt={alt ?? ''} src={attachmentUrl(src || '', attachmentPrefix) || src} />,
@@ -197,7 +198,7 @@ function RelatedList({ tree, domain, directions, defaultOpen, depth = 0 }: {
 }
 
 // Related nodes are grouped from the current page's neighbors.
-function Related({ domain, page }: { domain: string; page: Body }) {
+function Related({ domain, page, config }: { domain: string; page: Body; config?: GraphSettings }) {
   const [selected, select] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [useGroups, setGrouped] = useState(true);
@@ -318,14 +319,6 @@ function Related({ domain, page }: { domain: string; page: Body }) {
   function pick(node: ViewNode) {
     select(current => current === node.id ? null : node.id);
   }
-  const config = useQuery({
-    queryKey: ['deepscope-graph-settings'], staleTime: Infinity,
-    queryFn: async ({ signal }) => {
-      const res = await fetch(new URL('app-config.json', document.baseURI), { signal });
-      if (!res.ok) throw new Error('无法读取图谱设置');
-      return await res.json() as GraphSettings;
-    },
-  }).data;
   const capacity = config?.maxTotalNodes === 0 ? Infinity : config?.maxTotalNodes ?? 100;
   const graph = useMemo(() => {
     const first = query.data?.pages[0];
@@ -354,7 +347,7 @@ function Related({ domain, page }: { domain: string; page: Body }) {
   useEffect(() => {
     if (autoExpand && hasNextPage && !isFetching && !isFetchNextPageError) void fetchNextPage();
   }, [autoExpand, hasNextPage, isFetching, isFetchNextPageError, fetchNextPage]);
-  const canvas = (suffix: string) => <ExplorerCanvas categoryColors={colors} frameBeforeEntry
+  const canvas = (suffix: string) => <ExplorerCanvas categoryColors={colors} frameBeforeEntry nodeLabelFontSize={LOCAL_GRAPH_NODE_LABEL_FONT_SIZE}
     key={JSON.stringify([page.id, orderKey, suffix,generation])} contextId={page.id + ':' + orderKey + ':' + suffix} view={inlineView}
     selectedId={selected} onSelect={pick} onOpen={n => navigate(address(domain, n.id))} onToggle={toggleGroup} onClear={() => select(null)} />;
   const controls = <div className="graph-controls">
@@ -441,77 +434,7 @@ function PageToc({ entries, container }: { entries: TocEntry[]; container: React
   );
 }
 
-// Frontmatter property list under the page title (Quartz note-properties panel).
-// Wiki links inside values reuse the page link resolver; tags open the search overlay as `#tag`.
-// With a configured properties chain only those fields are shown, in chain order.
-function NoteProperties({ frontmatter, displayFields, domain, link, onSearchTag }: {
-  frontmatter: Record<string, unknown> | undefined;
-  displayFields?: string[];
-  domain: string;
-  link: (href: string) => string;
-  onSearchTag: (tag: string) => void;
-}) {
-  const panel = useRef<HTMLDetailsElement>(null);
-  const fields = frontmatter ?? {};
-  const rows = (displayFields
-    ? displayFields.filter(field => field in fields).map(field => [field, fields[field]] as [string, unknown])
-    : Object.entries(fields)).filter(([field]) => field !== 'title');
-  if (rows.length === 0) return null;
-
-  const renderText = (text: string): ReactNode => {
-    const parts: ReactNode[] = [];
-    let last = 0;
-    for (const match of text.matchAll(/\[\[([^\[\]|]+)(?:\|([^\[\]]+))?\]\]/g)) {
-      if (match.index! > last) parts.push(text.slice(last, match.index));
-      parts.push(<Link key={match.index} domain={domain} to={link(match[1].trim())}>{(match[2] ?? match[1]).trim()}</Link>);
-      last = match.index! + match[0].length;
-    }
-    parts.push(text.slice(last));
-    return parts;
-  };
-
-  const renderValue = (key: string, value: unknown): ReactNode => {
-    if (value == null) return <span className="note-properties-empty">—</span>;
-    if (typeof value === 'boolean') return <input type="checkbox" checked={value} readOnly />;
-    if (typeof value === 'number') return <code className="note-properties-number">{value}</code>;
-    if (Array.isArray(value)) {
-      if (key === 'tags') return <span className="note-properties-tags">{value.filter(t => typeof t === 'string').map((tag, i) => (
-        <button type="button" key={i} className="prop-tag" onClick={() => onSearchTag(String(tag))}>{String(tag)}</button>
-      ))}</span>;
-      return value.map((item, i) => (
-        <Fragment key={i}>{i > 0 && <span className="note-properties-separator">, </span>}{typeof item === 'string' ? renderText(item) : String(item)}</Fragment>
-      ));
-    }
-    if (typeof value === 'object') return <code>{JSON.stringify(value)}</code>;
-    return renderText(String(value));
-  };
-
-  return (
-    <details
-      className="note-properties"
-      ref={panel}
-      open={localStorage.getItem('note-properties-collapsed') !== 'true'}
-      onToggle={() => localStorage.setItem('note-properties-collapsed', String(!panel.current?.open))}
-    >
-      <summary className="note-properties-header">
-        <span>属性</span>
-        <span className="note-properties-count">{rows.length}</span>
-      </summary>
-      <table className="note-properties-table">
-        <tbody>
-          {rows.map(([key, value]) => (
-            <tr key={key} className="note-properties-row">
-              <td className="note-properties-key">{key}</td>
-              <td className="note-properties-value">{renderValue(key, value)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </details>
-  );
-}
-
-function Reader({ domain, domainName, header, onOpenSearch, globalOpen, onCloseGlobal }: { domain: string; domainName: string; header: ReactNode; globalOpen: boolean; onCloseGlobal: () => void; onOpenSearch: (query?: string) => void }) {
+function Reader({ domain, domainName, header, onOpenSearch, globalOpen, onCloseGlobal, config }: { domain: string; domainName: string; header: ReactNode; globalOpen: boolean; onCloseGlobal: () => void; onOpenSearch: (query?: string) => void; config?: GraphSettings }) {
   const location = useLocation();
   // 维度值页：?dimension=字段&value=值&scope=目录，主栏渲染维度视图，左侧目录树保留
   const dimensionView = !!(location.dimension && location.value);
@@ -529,25 +452,7 @@ function Reader({ domain, domainName, header, onOpenSearch, globalOpen, onCloseG
   useLayoutEffect(() => {
     if (dimensionView || (page && !loading) || body.error) restoreScroll(location.key, main.current);
   }, [location.key, dimensionView, page, loading, body.error]);
-  const attachmentPrefix = useQuery({
-    queryKey: ['knowledge-attachments'],
-    staleTime: Infinity,
-    retry: false,
-    queryFn: ({ signal }) => read<{ url_path: string | null }>('/api/knowledge/attachments', signal),
-  }).data?.url_path;
-  const link = useCallback((href: string) => {
-    const file = attachmentUrl(href, attachmentPrefix);
-    if (file) return file;
-    if (/^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(href)) return href;
-    const url = new URL(href, 'https://knowledge.local' + (activeFolder || '/').replace(/\/$/, '') + '/');
-    const path = decodeURIComponent(url.pathname);
-    const name = path.split('/').pop()?.replace(/\.(md|html)$/i, '') || '';
-    const pageId = resolvePageId(name);
-    if (pageId) return address(domain, pageId) + url.hash;
-    const folderPath = path.replace(/\/index(?:\.md|\.html)?$|\/$/i, '') || '/';
-    if (isFolderPath(folderPath)) return address(domain, folderPath, true);
-    return address(domain, name);
-  }, [domain, activeFolder, attachmentPrefix]);
+  const { link, attachmentPrefix } = useKnowledgeLinks(domain, activeFolder);
   const prepared = useMemo(() => {
     if (!page) return { source: '', entries: [] as TocEntry[], ids: new Map<string, string>() };
     const fallback = folder ? '该目录暂无说明。' : page.type === 'virtual' ? '此链接指向的页面尚未生成。' : '';
@@ -580,14 +485,53 @@ function Reader({ domain, domainName, header, onOpenSearch, globalOpen, onCloseG
     </main>
     {hasRight && (
       <aside className="sidebar right">
-        {!folder && isEntity && page && <Related key={page.id} domain={domain} page={page} />}
+        {!folder && isEntity && page && <Related key={page.id} domain={domain} page={page} config={config} />}
       </aside>
     )}
   </div></>;
 }
 
+function DomainSwitcher({ current, domains }: { current: { id: string; name: string }; domains: { id: string; name: string }[] }) {
+  const dropdown = useRef<HTMLDetailsElement>(null);
+  const alternatives = domains.filter(domain => domain.id !== current.id);
+  useEffect(() => {
+    const closeOutside = (event: PointerEvent) => {
+      const panel = dropdown.current;
+      if (panel?.open && event.target instanceof Node && !panel.contains(event.target)) panel.open = false;
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    return () => document.removeEventListener('pointerdown', closeOutside);
+  }, []);
+  return <div className="knowledge-domain-switcher">
+    <Link className="domain-home-link" domain={current.id} to={address(current.id, '/', true)} title={current.name}><strong>{current.name}</strong></Link>
+    {alternatives.length > 0 && <details ref={dropdown} onBlur={event => {
+      if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+    }} onKeyDown={event => {
+      if (event.key !== 'Escape' || !event.currentTarget.open) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.currentTarget.querySelector('summary')?.focus();
+      event.currentTarget.open = false;
+    }}>
+      <summary aria-label="切换业务域" title="切换业务域"><ChevronDown size={16} aria-hidden="true" /></summary>
+      <ul aria-label="其他业务域" className="knowledge-domain-options">
+        {alternatives.map(domain => <li key={domain.id}><Link domain={domain.id} to={address(domain.id, '/', true)}>{domain.name}</Link></li>)}
+      </ul>
+    </details>}
+  </div>;
+}
+
 export function SnapshotReader() {
   const location = useLocation();
+  const { data: config } = useQuery({
+    queryKey: ['knowledge-app-config'], staleTime: Infinity,
+    queryFn: async ({ signal }): Promise<KnowledgeAppConfig> => {
+      const response = await fetch(new URL('app-config.json', document.baseURI), { signal, cache: 'no-cache' });
+      if (!response.ok) throw new Error('无法读取知识库前端配置');
+      return response.json();
+    },
+  });
+  const knowledgeTitle = (typeof config?.knowledgeTitle === 'string' && config.knowledgeTitle.trim()) || 'DeepScope 知识库';
   const [globalLocation, setGlobalLocation] = useState<string | null>(null);
   const [reading, setReading] = useState(() => localStorage.getItem('knowledge-reading-mode') === 'true');
   const [dark, setDark] = useState(() => localStorage.getItem('knowledge-dark-mode') === 'true');
@@ -621,19 +565,16 @@ export function SnapshotReader() {
         <button type="button" aria-label="返回" title="返回" disabled={!location.canGoBack} onClick={() => stepHistory(-1)}><ArrowLeft size={17} aria-hidden="true" /></button>
         <button type="button" aria-label="前进" title="前进" disabled={!location.canGoForward} onClick={() => stepHistory(1)}><ArrowRight size={17} aria-hidden="true" /></button>
       </nav>
-      {domain ? <>
-        <Link domain={domain} to="?knowledge=" className="knowledge-catalog-link">全部业务域</Link>
-        <Link className="domain-home-link" domain={domain} to={address(domain, '/', true)}><strong>{domainName}</strong></Link>
-        <select aria-label="业务域" value={domain} onChange={e => navigate(address(e.target.value, '/', true))}>{domains.data?.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
-      </> : <strong>DeepScope 知识库</strong>}
+      {selected ? <DomainSwitcher key={selected.id} current={selected} domains={domains.data ?? []} /> : <strong>{knowledgeTitle}</strong>}
       <div className="knowledge-view-tools">
+        {domain && <Link domain={domain} to="?knowledge=" className="knowledge-catalog-link">全部业务域</Link>}
         <button type="button" disabled={!domain || !!domains.error} aria-label="查看全局图谱" title="查看全局图谱" aria-haspopup="dialog" onClick={() => setGlobalLocation(location.key)}><Globe size={19} /></button>
         <button type="button" aria-label="阅读模式" title={reading ? '退出阅读模式' : '阅读模式'} aria-pressed={reading} onClick={() => setReading(value => !value)}><BookOpen size={19} /></button>
         <button type="button" aria-label="夜间模式" title={dark ? '切换到日间模式' : '切换到夜间模式'} aria-pressed={dark} onClick={() => setDark(value => !value)}>{dark ? <Sun size={19} /> : <Moon size={19} />}</button>
       </div>
   </>;
   return <GraphDarkMode.Provider value={dark}><div className={dark ? "knowledge-reader dark" : "knowledge-reader"} data-reading={reading}>
-    {domain && !domains.error ? <AggregationPreferences key={domain} domain={domain}><Reader domain={domain} domainName={domainName || domain} header={header} onOpenSearch={openSearch} globalOpen={globalLocation === location.key} onCloseGlobal={() => setGlobalLocation(null)} /></AggregationPreferences> :
+    {domain && !domains.error ? <AggregationPreferences key={domain} domain={domain}><Reader domain={domain} domainName={domainName || domain} header={header} onOpenSearch={openSearch} globalOpen={globalLocation === location.key} onCloseGlobal={() => setGlobalLocation(null)} config={config} /></AggregationPreferences> :
       <><header>{header}</header>
         <main className="knowledge-catalog">
           <h1>业务域</h1>

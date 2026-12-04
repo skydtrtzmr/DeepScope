@@ -2,12 +2,14 @@ import { useRef, useCallback, useState, useMemo, useEffect } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useGraphStore } from '@/lib/stores/graph-store';
 import { getNodeColor, buildCategoryColorMap } from '@/lib/graph-color';
+import { groupRelatedEntities } from '@/lib/related-nodes';
 import type { RelatedNodeDetail } from '@/types/graph';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { ArrowUpDown, ArrowUp, ArrowDown, Check, Filter } from 'lucide-react';
 
 type SortField = 'depth' | 'label' | 'category';
+type RelatedRow = { category: string; count: number } | { node: RelatedNodeDetail };
 
 const SORT_OPTIONS: { value: SortField; label: string }[] = [
   { value: 'depth', label: '按深度' },
@@ -98,11 +100,18 @@ export function RelatedNodeList({ relatedNodes, selectedNodeId, highlightedNodeI
     () => sortNodes(filteredNodes, sortField, sortAsc),
     [filteredNodes, sortField, sortAsc]
   );
+  const rows = useMemo(() => groupRelatedEntities(sortedNodes, node => node.category, sortField !== 'category' || sortAsc)
+    .flatMap<RelatedRow>(([category, nodes]) => [{ category, count: nodes.length }, ...nodes.map(node => ({ node }))]),
+  [sortedNodes, sortField, sortAsc]);
 
   const virtualizer = useVirtualizer({
-    count: sortedNodes.length,
+    count: rows.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => 54,
+    getItemKey: index => {
+      const row = rows[index];
+      return 'node' in row ? `node:${row.node.id}` : `category:${row.category}`;
+    },
+    estimateSize: index => 'node' in rows[index] ? 54 : 28,
     overscan: 5,
   });
 
@@ -255,8 +264,9 @@ export function RelatedNodeList({ relatedNodes, selectedNodeId, highlightedNodeI
             }}
           >
             {virtualizer.getVirtualItems().map((virtualRow) => {
-            const node = sortedNodes[virtualRow.index];
-            const isHighlighted = highlightedNodeId === node.id;
+            const row = rows[virtualRow.index];
+            const node = 'node' in row ? row.node : undefined;
+            const isHighlighted = highlightedNodeId === node?.id;
 
             return (
               <div
@@ -271,7 +281,10 @@ export function RelatedNodeList({ relatedNodes, selectedNodeId, highlightedNodeI
                   transform: `translateY(${virtualRow.start}px)`,
                 }}
               >
-                <button type="button"
+                {'category' in row && <h4 className="px-3 pt-2 pb-1 text-xs font-semibold text-muted-foreground">
+                  {row.category} <span className="ml-1 font-normal">{row.count}</span>
+                </h4>}
+                {node && <button type="button"
                   className={cn(
                     'block text-left w-[calc(100%-1rem)] px-2 py-1 mx-2 my-1 rounded-md border cursor-pointer transition-all',
                     'hover:bg-accent hover:border-primary/30',
@@ -294,18 +307,13 @@ export function RelatedNodeList({ relatedNodes, selectedNodeId, highlightedNodeI
                       {/* 标题行 */}
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-medium text-sm truncate">{node.label}</span>
-                        {node.category && (
-                          <Badge variant="secondary" className="text-xs px-1.5 py-0">
-                            {node.category}
-                          </Badge>
-                        )}
                         <Badge variant="outline" className="text-xs px-1.5 py-0">
                           深度 {node.depth}
                         </Badge>
                       </div>
 
                       {/* 关系标签 */}
-                      {node.relationLabel && (
+                      {node.relationLabel && node.relationLabel !== '引用' && node.relationLabel !== '被引用' && (
                         <div className="text-xs text-muted-foreground mt-1">
                           关系: {node.relationLabel}
                         </div>
@@ -319,7 +327,7 @@ export function RelatedNodeList({ relatedNodes, selectedNodeId, highlightedNodeI
                       )}
                     </div>
                   </div>
-                </button>
+                </button>}
               </div>
             );
           })}

@@ -1,0 +1,16 @@
+meta {
+  name: 取消知识库构建
+  type: http
+  seq: 10
+}
+
+post {
+  url: {{ip}}/api/tasks/{{jobId}}/cancel
+  body: none
+  auth: inherit
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

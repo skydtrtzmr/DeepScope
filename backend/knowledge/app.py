@@ -1,6 +1,5 @@
 """Standalone Markdown knowledge service."""
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 from fastapi import Body, FastAPI, HTTPException
 from fastapi.responses import RedirectResponse
@@ -16,13 +15,15 @@ from .storage import REGISTERED, connection, initialize, require_domain, valid_d
 @asynccontextmanager
 async def lifespan(app):
     initialize()
+    builds.initialize()
     yield
 
 
+settings = load_settings()
 app = FastAPI(title="DeepScope Markdown 知识库", lifespan=lifespan)
 app.include_router(api.router)
 app.include_router(builds.router)
-app.include_router(attachment_router(load_settings().attachments))
+app.include_router(attachment_router(settings.attachments))
 app.put("/api/knowledge/domains/{domain}/snapshot")(publish)
 
 
@@ -51,10 +52,9 @@ def create_domain(domain: str, body: dict = Body(default_factory=dict)):
 
 @app.delete("/api/domain/{domain}")
 def delete_domain(domain: str):
-    with builds.job_lock, connection() as db:
-        if domain in builds.active:
-            raise HTTPException(409, "业务域正在构建")
+    with connection() as db:
         db.execute("BEGIN IMMEDIATE")
+        builds.require_idle(db, domain)
         require_domain(db, domain)
         db.execute("DELETE FROM KB_FOLDER_CONFIG_FIELD WHERE PARENT_ID IN (SELECT ID FROM KB_FOLDER_CONFIG WHERE DOMAIN=?)", (domain,))
         for table in ("publications", "KB_FOLDER_CONFIG", "knowledge_graph_settings",
@@ -100,6 +100,6 @@ def knowledge_home():
     return RedirectResponse("/deepscope/index.html?knowledge=")
 
 
-frontend = Path(__file__).resolve().parents[2] / "frontend" / "dist-workbench"
+frontend = settings.frontend_dir
 if frontend.is_dir():
     app.mount("/deepscope", StaticFiles(directory=frontend, html=True), name="deepscope")

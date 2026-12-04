@@ -12,7 +12,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from . import folders
-from .storage import CONFIG_DB, domains, reader, snapshot_path
+from .storage import CONFIG_DB, domains, published_snapshot, reader
 
 
 router = APIRouter(prefix="/api/knowledge/domains", tags=["知识库快照"])
@@ -280,11 +280,11 @@ def dimension_settings(domain, folder):
 
 
 def entity_index(domain):
-    """域内全部实体页（frontmatter 已解析），快照 mtime 失效缓存。"""
-    mtime = snapshot_path(domain).name
+    """域内全部实体页（frontmatter 已解析），发布新快照后刷新缓存。"""
+    _, generation = published_snapshot(domain)
     with _entity_lock:
         cached = _entity_cache.get(domain)
-        if cached and cached[0] == mtime:
+        if cached and cached[0] == generation:
             return cached[1]
     with reader(domain) as db:
         pages = []
@@ -298,7 +298,7 @@ def entity_index(domain):
             pages.append({"id": row["id"], "title": row["title"],
                           "folder_id": row["folder_id"] or "/", "frontmatter": frontmatter})
     with _entity_lock:
-        _entity_cache[domain] = (mtime, pages)
+        _entity_cache[domain] = (generation, pages)
     return pages
 
 

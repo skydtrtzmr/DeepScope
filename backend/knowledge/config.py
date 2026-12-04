@@ -19,6 +19,7 @@ class AttachmentSettings:
 class Settings:
     input_dir: Path
     data_dir: Path
+    frontend_dir: Path
     host: str
     port: int
     attachments: AttachmentSettings | None
@@ -33,6 +34,9 @@ def load_settings():
     host, separator, port = settings.get("listen_addr", "127.0.0.1:28087").rpartition(":")
     if not separator or not host or not port.isdecimal() or not 1 <= int(port) <= 65535:
         raise ValueError("listen_addr must use host:port format")
+    frontend_dir = settings.get("frontend_dir", str(PROJECT / "frontend" / "dist-workbench"))
+    if not isinstance(frontend_dir, str) or not frontend_dir.strip():
+        raise ValueError("frontend_dir must be a non-empty directory path")
     attachments = settings.get("attachments")
     if attachments is not None:
         if not isinstance(attachments, dict):
@@ -48,6 +52,7 @@ def load_settings():
     return Settings(
         input_dir=(config_path.parent / os.environ.get("DEEPSCOPE_INPUT_DIR", settings.get("input_dir", "input"))).resolve(),
         data_dir=(config_path.parent / os.environ.get("DEEPSCOPE_DATA_DIR", settings.get("data_dir", "data"))).resolve(),
+        frontend_dir=(config_path.parent / frontend_dir).resolve(),
         host=host.strip("[]"),
         port=int(port),
         attachments=attachments,

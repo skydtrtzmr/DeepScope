@@ -6,7 +6,7 @@ import pytest
 
 from fastapi.testclient import TestClient
 
-from knowledge import api, storage
+from knowledge import api, builder, publication, storage
 from knowledge.app import app
 
 
@@ -50,14 +50,14 @@ def test_configuration_and_atomic_publication(tmp_path, knowledge_client):
     assert client.put(folder, json={"aggregation": {"fields": ["team"]}}).is_success
     assert client.delete(folder).json()["aggregation"]["inherit_fields"] == ["status"]
     revision = storage.snapshot_path("test")
-    assert revision.name.startswith("test--")
+    assert revision.name == "test.sqlite"
     assert client.put(base + "/snapshot", content=b"invalid").status_code == 422
     assert storage.snapshot_path("test") == revision
     assert client.get(base + "/directory").is_success
     assert client.delete(domain).is_success
     assert client.get(base + "/directory").status_code == 404
 
-def test_build_from_markdown_and_restore_previous_revision_on_failure(knowledge_client):
+def test_build_from_markdown_and_restore_previous_revision_on_failure(knowledge_client, monkeypatch):
     client, input_dir = knowledge_client
     source = input_dir / "demo-build"
     source.mkdir(parents=True)
@@ -81,7 +81,7 @@ def test_build_from_markdown_and_restore_previous_revision_on_failure(knowledge_
     assert client.get("/api/domain/demo-build/status").json()["status"] == "succeeded"
     assert "content before rebuild" in client.get(base + "/page", params={"id": "note"}).text
     revision = storage.snapshot_path("demo-build")
-    assert revision.name.startswith("demo-build--")
+    assert revision.name == "demo-build.sqlite"
 
     assert not build(base + "/build")["result"]["published"]
     assert storage.snapshot_path("demo-build") == revision
@@ -94,6 +94,23 @@ def test_build_from_markdown_and_restore_previous_revision_on_failure(knowledge_
 
     duplicate.unlink()
     note.write_text("# Example\n\ncontent after rebuild", encoding="utf8")
-    assert build(base + "/build")["result"]["published"]
-    assert storage.snapshot_path("demo-build") != revision
+    with monkeypatch.context() as patch:
+        def fail_install(source, destination):
+            raise PermissionError("snapshot is open")
+
+        patch.setattr(publication, "install_snapshot", fail_install)
+        failed = build(base + "/build")
+        assert failed["status"] == "failed"
+        assert failed["stage"] == "publish_install"
+        assert failed["retry"]["url"] == "/api/domain/demo-build/build"
+        assert "content before rebuild" in client.get(base + "/page", params={"id": "note"}).text
+
+    with monkeypatch.context() as patch:
+        def unexpected_parse(raw):
+            pytest.fail("retry reparsed unchanged Markdown")
+
+        patch.setattr(builder, "parse_markdown", unexpected_parse)
+        assert build(base + "/build")["result"]["published"]
+    assert storage.snapshot_path("demo-build") == revision
+    assert list(storage.SNAPSHOTS.glob("*.sqlite")) == [revision]
     assert "content after rebuild" in client.get(base + "/page", params={"id": "note"}).text

@@ -22,7 +22,8 @@ export function selectionStates(data: GraphData, selected: string | null, hover:
     .map(n => n.id));
   const states: Record<string, string[]> = {};
   for (const n of data.nodes) {
-    states[n.id] = n.id === selected ? ['selected'] : !active.has(n.id) ? ['muted'] : n.id === hover ? ['highlighted'] : [];
+    states[n.id] = n.id === selected ? ['selected'] : !active.has(n.id) ? ['muted']
+      : n.id === hover ? ['highlighted'] : selected && visible ? ['related'] : [];
   }
   for (const e of data.edges) {
     const included = active.has(e.source) && active.has(e.target);

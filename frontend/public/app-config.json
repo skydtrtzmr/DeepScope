@@ -1,4 +1,5 @@
 {
+  "knowledgeTitle": "源悦知识库",
   "apiBaseUrl": "http://localhost:8002",
   "apiEndpoints": {
     "domains": "/api/domains",

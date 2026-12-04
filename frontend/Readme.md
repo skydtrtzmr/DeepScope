@@ -2,31 +2,7 @@
 
 > 纯前端通用图谱可视化组件，基于 React + AntV G6 + Zustand + Tailwind CSS。
 
-## 1. 快速开始
-
-### 开发
-
-```
-npm install
-npm run dev
-```
-
-开发模式下 Vite proxy 自动将 `/api` 请求转发至 `vite.config.ts` 中配置的后端地址（默认 `localhost:8002`）。
-
-### 生产构建
-
-```
-npm run build    # 输出到 dist/
-npm run preview  # 预览构建产物
-```
-
-生产部署时将 `dist/` 托管至 nginx 等静态服务器即可。
-
-### 图标
-
-使用 [Lucide](https://lucide.dev/icons/) 图标库。
-
----
+前后端的安装、构建和部署见[根目录 README](../Readme.md)。前端图标使用 [Lucide](https://lucide.dev/icons/)。
 
 ## 2. 配置文件 `app-config.json`
 
@@ -35,12 +11,16 @@ npm run preview  # 预览构建产物
 | 场景 | 路径 |
 |------|------|
 | 开发 | `public/app-config.json` |
-| 生产 | `dist/app-config.json`（与 `index.html` 同目录） |
+| 通用图谱生产环境 | `dist/app-config.json` |
+| 知识库生产环境 | `frontend_dir` 指向的目录下的 `app-config.json`，默认构建产物为 `dist-knowledge-base/app-config.json` |
+
+`knowledgeTitle` 控制知识库业务域首页顶部的标题，默认值为 `DeepScope 知识库`。生产环境修改与 `index.html` 同目录的配置文件后，刷新页面即可生效。
 
 ### 完整示例
 
 ```json
 {
+  "knowledgeTitle": "DeepScope 知识库",
   "apiBaseUrl": "http://localhost:8002",
   "apiEndpoints": {
     "domains": "/api/domains",

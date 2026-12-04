@@ -10,3 +10,6 @@ backend/.quartz-cache.db
 /data/
 __pycache__/
 /offline/
+/backend/.venv-knowledge
+/input
+/frontend/dist-knowledge-base

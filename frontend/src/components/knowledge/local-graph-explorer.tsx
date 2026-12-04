@@ -28,6 +28,8 @@ function Dot({ node, colors }: { node: ViewNode; colors: Map<string, string> }) 
   return <span aria-hidden="true" className="local-graph-dot" style={{ backgroundColor: node.kind === 'group' ? '#818cf8' : colors.get(node.entity?.type ?? '') ?? getNodeColor(node.entity?.type) }} />;
 }
 
+export const LOCAL_GRAPH_NODE_LABEL_FONT_SIZE = 14;
+
 export function LocalGraphExplorer({ domain, page, graph, config, groupedView, grouped, setGrouped, selection, select, setExtra, toggleGroup, moreGroups, reset, prefs, close, colors, hierarchy, changeHierarchy, groupingPending, groupingError }: {
   colors: Map<string, string>; domain: string; page: NeighborNode; graph: ReturnType<typeof entityGraph>; config?: GraphSettings; groupedView: Projection;
   reset: () => void; prefs?: {depth:number;neighbors:number;layers:number;breadth:number;batch:number;tracking:boolean};
@@ -87,19 +89,6 @@ export function LocalGraphExplorer({ domain, page, graph, config, groupedView, g
   const categories = useMemo(() => [...colorsByName.keys()].sort((a,b) => a.localeCompare(b,'zh')), [colorsByName]);
   const elementStates = useMemo(() => selectionStates(data, selected?.id ?? null, hover,
     range?.visibleData ?? null, range?.treeEdgeIds, filter), [data, selected, hover, range, filter]);
-  const relatedNodes = useMemo(() => {
-    if (!selected || !range) return [];
-    const direction = new Map<string, Set<string>>();
-    for (const e of graph.view.edges) {
-      const outgoing = e.source === selected.id;
-      if (!outgoing && e.target !== selected.id) continue;
-      const peer = outgoing ? e.target : e.source;
-      const labels = direction.get(peer) ?? new Set<string>();
-      labels.add(e.kind === 'membership' ? '聚合成员' : outgoing ? '引用' : '被引用');
-      direction.set(peer, labels);
-    }
-    return range.relatedNodes.map(n => ({ ...n, relationLabel: direction.has(n.id) ? [...direction.get(n.id)!].join('、') : n.relationLabel }));
-  }, [range, selected, graph.view]);
   const fm = detail.data?.frontmatter;
   const fields = (detail.data?.display_fields ?? Object.keys(fm ?? {})).filter(f => f !== 'title' && fm?.[f] != null);
   async function explore() {
@@ -167,7 +156,7 @@ export function LocalGraphExplorer({ domain, page, graph, config, groupedView, g
         {record && record.id!==page.id && <Link domain={domain} to={address(domain,record.id)}>打开详情</Link>}
       </>}
       {expandMessage && <small role="status">{expandMessage}</small>}
-    </div>} canvas={!groupingPending && <ExplorerCanvas categoryColors={colors} frameBeforeEntry controls view={view} contextId={page.id}
+    </div>} canvas={!groupingPending && <ExplorerCanvas categoryColors={colors} frameBeforeEntry controls nodeLabelFontSize={LOCAL_GRAPH_NODE_LABEL_FONT_SIZE} view={view} contextId={page.id}
         display={config?.display} elementStates={elementStates} trackSelection={tracking} selectedId={selected?.id ?? null} onHover={setHover} onSelect={n => choose(n.id)} onClear={() => choose(null)} onToggle={toggleGroup} onOpen={n => { close(); navigate(address(domain, n.id)); }} />}
       legend={<ul className="local-graph-legend" aria-label="主体图例">{[...colorsByName].map(([label, color]) =>
           <li key={label}><span className="local-graph-dot" style={{ backgroundColor: color }} />{label}</li>)}</ul>}
@@ -184,7 +173,7 @@ export function LocalGraphExplorer({ domain, page, graph, config, groupedView, g
           </> : <p>选择节点，查看属性和关联范围。</p>}
         </>}
       related={!groupingPending && (selected?.kind === 'group' ? <GraphMembers view={view} node={selected} select={id => choose(id, false)} /> : <>
-          <RelatedNodeList relatedNodes={relatedNodes} selectedNodeId={selected?.id ?? null} highlightedNodeId={hover}
+          <RelatedNodeList relatedNodes={range?.relatedNodes ?? []} selectedNodeId={selected?.id ?? null} highlightedNodeId={hover}
             selectNode={id => { if (!view.nodes.some(n => n.id === id)) setGrouped(false); choose(id, false); }} highlightNode={setHover} categoryFilter={filter} setCategoryFilter={setFilter}
             categoryOptions={categories} categoryColorMap={colorsByName} />
           {neighbors.error && record && <p role="alert">{neighbors.error.message} <button onClick={() => void neighbors.refetch()}>重试</button></p>}

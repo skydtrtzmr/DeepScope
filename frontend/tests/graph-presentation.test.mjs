@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { projectGraphData, selectionStates } from '../src/lib/graph-presentation.ts';
+import { groupRelatedEntities } from '../src/lib/related-nodes.ts';
 
 const a = { id: 'a', label: '人员甲', category: '员工', style: { fill: '#339966' } };
 const b = { id: 'b', label: '设备乙', category: '设备' };
@@ -25,6 +26,19 @@ test('选中、深度、类别筛选和悬停作用于同一批节点与边，�
   assert.deepEqual(selectionStates(data,'a','b',data,tree,['设备']), {
     a:['selected'], b:['highlighted'], c:['muted'], ab:['related'], bc:['muted'],
   });
-  assert.deepEqual(selectionStates(data,'a',null,{ nodes:[a,b], edges:[] },new Set(['ab']),[]).c,['muted']);
+  assert.deepEqual(selectionStates(data,'a',null,{ nodes:[a,b], edges:[] },new Set(['ab']),[]), {
+    a:['selected'], b:['related'], c:['muted'], ab:['related'], bc:['muted'],
+  });
   assert.deepEqual(selectionStates(data,null,null,data,undefined,[]), {a:[],b:[],c:[],ab:[],bc:[]});
+});
+
+test('关联实体按类型归组，组内保留现有顺序', () => {
+  const unclassified = { id: 'd', label: '其他实体' };
+  const anotherDevice = { id: 'e', label: '设备甲', category: b.category };
+  const nodes = [b, a, unclassified, anotherDevice];
+  const groups = groupRelatedEntities(nodes, node => node.category);
+  assert.equal(groups.length, 3);
+  assert.deepEqual(new Map(groups).get(b.category), [b, anotherDevice]);
+  assert.deepEqual(new Map(groups).get('其他'), [unclassified]);
+  assert.deepEqual(groupRelatedEntities(nodes, node => node.category, false), [...groups].reverse());
 });

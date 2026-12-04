@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { address, navigate, pageQuery, searchQuery, type SearchHit } from './util';
+import { address, navigate, pageQuery, searchQuery, useKnowledgeLinks, type SearchHit } from './util';
+import { NoteProperties } from './note-properties';
 
 // The backend wraps matched spans with these control characters; slicing keeps rendering
 // injection-safe (no innerHTML) while <mark> carries the Quartz highlight look.
@@ -82,18 +83,21 @@ export function SearchButton({ onOpen }: { onOpen: () => void }) {
   );
 }
 
-// Plain-text preview of the selected hit, highlighted with the query terms.
 function Preview({ domain, hit, terms }: { domain: string; hit: SearchHit | null; terms: string[] }) {
   const body = useQuery({ ...pageQuery(domain, hit?.kind === 'folder', hit?.id ?? ''), enabled: !!hit });
+  const page = body.data;
+  const { link } = useKnowledgeLinks(domain, hit?.kind === 'folder' ? hit.id : page?.folder_id);
   if (!hit) return <div className="search-preview" aria-hidden="true" />;
-  const raw = body.data?.body_md ?? '';
   return (
     <div className="search-preview">
       <span className={'search-badge ' + hit.kind}>{hit.kind === 'folder' ? '目录' : '页面'}</span>
       <h4>{hit.title}</h4>
-      {body.isLoading ? <p className="search-hint">正在加载预览…</p>
-        : raw ? <p className="search-preview-body"><Marked text={markText(raw.slice(0, 1500), terms)} /></p>
-        : <p className="search-hint">该目录暂无说明。</p>}
+      {page ? <>
+        <NoteProperties key={hit.kind + ':' + hit.id} frontmatter={page.frontmatter} displayFields={page.display_fields} domain={domain} link={link} preview />
+        {page.body_md && <p className="search-preview-body"><Marked text={markText(page.body_md.slice(0, 1500), terms)} /></p>}
+        {!page.body_md && hit.kind === 'folder' && <p className="search-hint">该目录暂无说明。</p>}
+      </> : body.isError ? <p className="search-hint" role="alert">{body.error.message}</p>
+        : <p className="search-hint">正在加载预览…</p>}
     </div>
   );
 }
@@ -133,6 +137,7 @@ export function SearchOverlay({ domain, initialQuery, onClose }: { domain: strin
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.target instanceof HTMLElement && e.target.closest('.note-properties')) return;
     if (e.key === 'ArrowDown') { e.preventDefault(); setSelected(s => Math.min(s + 1, Math.max(results.length - 1, 0))); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setSelected(s => Math.max(s - 1, 0)); }
     else if (e.key === 'Enter') { e.preventDefault(); const hit = results[selected]; if (hit) open(hit); }

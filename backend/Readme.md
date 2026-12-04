@@ -1,40 +1,14 @@
 # DeepScope 后端
 
-## 启动 Markdown 知识库服务
-
-**Windows PowerShell 本地启动**。在`backend/` 目录执行下面的命令。
-
-```powershell
-uv run --no-project --python 3.12 --with-requirements ./knowledge/requirements.txt python -m knowledge
-```
-
-**Linux 离线部署后启动**。在 DeepScope 项目根目录执行下面的命令。
-
-```sh
-PYTHONPATH=./backend/ .venv-knowledge/bin/python -m knowledge
-```
-
-启动后打开 [DeepScope 知识库](http://127.0.0.1:9766/)。监听地址由 DeepScope 根目录的 `config.json` 决定。
-
-Linux 首次安装请按[离线部署说明](./knowledge/README.md#linux-离线部署)准备依赖包和前端构建产物。
+前后端的安装、启动和部署见[根目录 README](../Readme.md)。
 
 | 位置 | 用途 |
 |---|---|
-| [knowledge/](knowledge/README.md) | 独立 Markdown 知识库服务，管理生效配置并查询已发布的 SQLite 快照 |
+| [knowledge/](./knowledge/) | 独立 Markdown 知识库服务，管理生效配置并查询已发布的 SQLite 快照 |
 | server.py | 原版通用图谱的参考后端，读取演示图谱 SQLite，并提供节点查询和展开接口。聚合接口使用演示数据 |
 | demo/ | 通用图谱服务加载的聚合示例路由和默认首屏节点配置 |
 | tools/ | 演示数据生成与维护脚本，从 backend 目录按需执行 |
 | tests/ | 自动化测试、manual/ 下的联机自测和 bruno/ 下的接口集合 |
-
-## 启动通用图谱演示服务
-
-```sh
-cd backend
-uv run python server.py
-# 默认端口 8002，如需指定：
-uv run uvicorn server:app --host 0.0.0.0 --port 8002
-
-```
 
 ## 测试业务域 `demo-defect`（缺陷处置中的关联知识应用）
 
@@ -98,7 +72,7 @@ uv run python server.py 8002
 
 ### 端口约定
 
-mock 使用默认端口 **8002**（`uv run python server.py --port 8002`）。**不要使用 28085/28086/28091**（真实工作台后端协议基址 28085 及相邻占用端口）。前端 dev server 的 vite proxy 已将 `/api` 代理到 `http://localhost:8002`。
+mock 使用默认端口 **8002**。**不要使用 28085/28086/28091**（真实工作台后端协议基址 28085 及相邻占用端口）。启动命令和前端代理规则见[原版通用图谱安装与部署](../Readme.md#原版通用图谱安装与部署)。
 
 ### 切换到真实后端（28085）的前提清单
 

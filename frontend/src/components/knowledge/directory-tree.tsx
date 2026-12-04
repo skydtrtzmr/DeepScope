@@ -149,8 +149,13 @@ export function DirectoryTree({ domain, activeFolder, activePage, isFolderPage, 
 
   // Keep the current item in view after the tree re-renders.
   useEffect(() => {
-    const current = container.current?.querySelector('[aria-current]');
-    if (current) (current as HTMLElement).scrollIntoView({ block: 'nearest' });
+    const tree = container.current;
+    const current = tree?.querySelector('[aria-current]');
+    if (!tree || !current) return;
+    const viewport = tree.getBoundingClientRect();
+    const row = current.getBoundingClientRect();
+    if (row.top < viewport.top) tree.scrollTop += row.top - viewport.top;
+    else if (row.bottom > viewport.bottom) tree.scrollTop += row.bottom - viewport.bottom;
   }, [activePage, activeFolder]);
 
   const toggle = (id: string) => setOpenSet(prev => {

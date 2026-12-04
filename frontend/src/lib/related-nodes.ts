@@ -1,5 +1,16 @@
 import type { GraphData, GraphNode, RelatedNodeDetail } from '@/types/graph';
 
+export function groupRelatedEntities<T>(nodes: readonly T[], categoryOf: (node: T) => string | undefined, asc = true) {
+  const groups = new Map<string, T[]>();
+  for (const node of nodes) {
+    const category = categoryOf(node) || '其他';
+    const members = groups.get(category);
+    if (members) members.push(node);
+    else groups.set(category, [node]);
+  }
+  return [...groups].sort(([a], [b]) => asc ? a.localeCompare(b, 'zh') : b.localeCompare(a, 'zh'));
+}
+
 // BFS 算法：获取指定深度内的关联节点
 export function getRelatedNodes(
   data: GraphData,

@@ -1,67 +1,202 @@
 """Build and publish a domain snapshot from its Markdown files."""
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from hashlib import sha256
+import json
 import logging
-from pathlib import Path
 import shutil
-from tempfile import TemporaryDirectory
-from threading import Lock
+from time import monotonic
+from typing import Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
 from .builder import build_snapshot
 from .config import load_settings
-from .publication import activate
+from .publication import activate, discard_temporary_file
 from . import storage
 
 router = APIRouter(tags=["快照构建"])
 logger = logging.getLogger(__name__)
 executor = ThreadPoolExecutor(max_workers=2)
-job_lock = Lock()
-jobs = {}
-active = {}
+TaskFilter = Literal["active", "all", "queued", "running", "cancelling", "cancelled", "succeeded", "failed", "interrupted"]
+
+
+class BuildCancelled(Exception):
+    pass
 
 
 class BuildRequest(BaseModel):
     verify_content: bool = False
 
 
-def build_and_publish(domain, source, verify_content):
+def timestamp():
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+
+
+def initialize():
     with storage.connection() as db:
-        previous = storage.current_revision(db, domain)
-    with TemporaryDirectory(dir=storage.SNAPSHOTS) as staging:
-        target = Path(staging) / f"{domain}.sqlite"
-        if previous:
-            shutil.copyfile(storage.SNAPSHOTS / previous, target)
-        result = build_snapshot(source, target.parent, verify_content=verify_content)
-        if previous and not result["published"]:
-            return {**result, "snapshot": previous}
-        candidate = storage.new_snapshot_path(domain)
-        target.replace(candidate)
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("""CREATE TABLE IF NOT EXISTS build_tasks (
+            id TEXT PRIMARY KEY, domain TEXT NOT NULL, status TEXT NOT NULL,
+            queued_at TEXT NOT NULL, started_at TEXT, finished_at TEXT,
+            stage TEXT, processed INTEGER, total INTEGER, log_file TEXT NOT NULL,
+            result TEXT, error TEXT
+        )""")
+        db.execute("""CREATE UNIQUE INDEX IF NOT EXISTS one_unfinished_build_per_domain
+            ON build_tasks(domain) WHERE status IN ('queued', 'running', 'cancelling')""")
+        db.execute("DROP INDEX IF EXISTS one_active_build_per_domain")
+        db.execute("CREATE INDEX IF NOT EXISTS build_tasks_domain_history ON build_tasks(domain, queued_at DESC)")
+        db.execute("""UPDATE build_tasks SET status='interrupted', finished_at=?, error=?
+            WHERE status IN ('queued', 'running', 'cancelling')""", (timestamp(), json.dumps("服务在任务完成前停止")))
+
+
+def task_view(row):
+    task = dict(row)
+    for key in ("result", "error"):
+        value = task.pop(key)
+        if value is not None:
+            task[key] = json.loads(value)
+    if task["total"] is not None:
+        task["remaining"] = task["total"] - task["processed"]
+    if task["status"] in {"failed", "interrupted"} and task["stage"] in {
+        "publish_copy", "publish_validate", "publish_install",
+    }:
+        task["retry"] = {"method": "POST", "url": f"/api/domain/{task['domain']}/build",
+                         "message": "解决发布错误后重新提交，构建会复用暂存快照中的未变更内容"}
+    return task
+
+
+def require_idle(db, domain):
+    active = db.execute("""SELECT * FROM build_tasks
+        WHERE domain=? AND status IN ('queued', 'running', 'cancelling')""", (domain,)).fetchone()
+    if active:
+        task = task_view(active)
+        message = {"running": "业务域正在构建", "queued": "业务域构建任务正在排队",
+                   "cancelling": "业务域构建任务正在取消"}[task["status"]]
+        raise HTTPException(409, detail={"message": message, **task})
+
+
+def finish_task(db, job_id, status, *, result=None, error=None):
+    if status == "succeeded" and cancellation_requested(db, job_id):
+        raise BuildCancelled
+    db.execute("""UPDATE build_tasks SET status=?, finished_at=?, result=?, error=?
+        WHERE id=? AND status IN ('queued', 'running', 'cancelling')""", (
+        status, timestamp(), json.dumps(result) if result is not None else None,
+        json.dumps(error) if error is not None else None, job_id,
+    ))
+
+
+def cancellation_requested(db, job_id):
+    return db.execute("SELECT 1 FROM build_tasks WHERE id=? AND status='cancelling'", (job_id,)).fetchone() is not None
+
+
+def build_and_publish(job_id, domain, source, verify_content, progress, check_cancel):
+    with storage.connection() as db:
+        previous = storage.current_publication(db, domain)
+    filename = storage.snapshot_filename(domain)
+    staging = storage.SNAPSHOTS / ".staging" / sha256(domain.encode("utf-8")).hexdigest()
+    staging.mkdir(parents=True, exist_ok=True)
+    target = staging / filename
+    recovering = target.is_file()
+    if recovering:
+        progress("reuse_staging")
+    elif previous:
+        progress("copy_baseline")
+        baseline = staging / ".baseline.tmp"
         try:
-            published = activate(domain, candidate, expected_revision=previous)
-        except Exception:
-            candidate.unlink(missing_ok=True)
-            raise
-        return {**result, "published": True, "snapshot": published["revision"]}
-
-
-def run_job(job_id, domain, source, verify_content):
-    with job_lock:
-        jobs[job_id]["status"] = "running"
+            shutil.copyfile(storage.SNAPSHOTS / previous["revision"], baseline)
+            baseline.replace(target)
+        finally:
+            discard_temporary_file(baseline)
+    result = build_snapshot(source, staging, verify_content=verify_content or recovering, progress=progress,
+                            check_cancel=check_cancel)
+    if previous and previous["revision"] == filename and not recovering and not result["published"]:
+        discard_temporary_file(target)
+        return {**result, "snapshot": filename}
+    progress("publish_copy")
+    candidate = storage.new_publication_candidate()
+    result = {**result, "published": True, "snapshot": filename}
     try:
-        outcome = {"status": "succeeded", "result": build_and_publish(domain, source, verify_content)}
-    except Exception as exc:
-        logger.exception("Knowledge snapshot build failed for %s", domain)
-        outcome = {"status": "failed", "error": exc.detail if isinstance(exc, HTTPException) else str(exc)}
+        shutil.copyfile(target, candidate)
+        progress("publish_validate")
+        activate(domain, candidate, expected_generation=previous["generation"] if previous else None,
+                 on_activate=lambda db: finish_task(db, job_id, "succeeded", result=result), progress=progress,
+                 staged_source=target)
+    finally:
+        discard_temporary_file(candidate)
+    return result
 
-    with job_lock:
-        jobs[job_id].update(outcome)
-        del active[domain]
-        completed = [key for key, job in jobs.items() if job["status"] in {"succeeded", "failed"}]
-        for key in completed[:-200]:
-            del jobs[key]
+
+def run_job(job_id, domain, source, verify_content, log_file):
+    log_path = storage.CONFIG_DB.parent / log_file
+    started_at = monotonic()
+    last_write = started_at
+    last_cancel_check = float("-inf")
+    log_available = True
+
+    def check_cancel(force=False):
+        nonlocal last_cancel_check
+        now = monotonic()
+        if force or now - last_cancel_check >= 1:
+            last_cancel_check = now
+            with storage.connection() as db:
+                if cancellation_requested(db, job_id):
+                    raise BuildCancelled
+
+    def progress(stage, processed=None, total=None, *, detail=None):
+        nonlocal last_write, log_available
+        now = monotonic()
+        terminal = stage in {"succeeded", "failed", "cancelled"}
+        if not terminal:
+            check_cancel(force=stage != "files")
+        if stage == "files" and 0 < processed < total and now - last_write < 1:
+            return
+        last_write = now
+        if not terminal:
+            with storage.connection() as db:
+                db.execute("""UPDATE build_tasks SET stage=?, processed=COALESCE(?, processed),
+                    total=COALESCE(?, total) WHERE id=? AND status='running'""", (stage, processed, total, job_id))
+        if not log_available:
+            return
+        log_timestamp = datetime.now().astimezone().isoformat(timespec="seconds")
+        fields = [log_timestamp, f"stage={stage}", f"elapsed_s={now - started_at:.1f}"]
+        if total is not None:
+            fields.extend((f"processed={processed}", f"total={total}", f"remaining={total - processed}"))
+        if detail is not None:
+            fields.append(json.dumps(detail, ensure_ascii=False))
+        try:
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            with log_path.open("a", encoding="utf-8") as stream:
+                stream.write(" ".join(fields) + "\n")
+        except OSError:
+            log_available = False
+            logger.exception("Cannot write knowledge build log %s", log_path)
+    try:
+        with storage.connection() as db:
+            claimed = db.execute("UPDATE build_tasks SET status='running', started_at=? WHERE id=? AND status='queued'",
+                                 (timestamp(), job_id)).rowcount
+        if not claimed:
+            return
+        progress("started", detail={"domain": domain, "job_id": job_id})
+        result = build_and_publish(job_id, domain, source, verify_content, progress, check_cancel)
+        if not result["published"]:
+            with storage.connection() as db:
+                db.execute("BEGIN IMMEDIATE")
+                finish_task(db, job_id, "succeeded", result=result)
+        progress("succeeded", detail=result)
+    except Exception as exc:
+        error = exc.detail if isinstance(exc, HTTPException) else str(exc)
+        with storage.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            cancelled = isinstance(exc, BuildCancelled) or cancellation_requested(db, job_id)
+            finish_task(db, job_id, "cancelled" if cancelled else "failed", error=None if cancelled else error)
+        if cancelled:
+            progress("cancelled")
+        else:
+            logger.exception("Knowledge snapshot build failed for %s", domain)
+            progress("failed", detail={"error": error})
 
 
 @router.post("/api/domain/{domain}/build", status_code=202)
@@ -74,27 +209,73 @@ def start_build(domain: str, request: BuildRequest | None = None):
     if source.parent != root or source.name != domain or not source.is_dir():
         raise HTTPException(404, "业务域 Markdown 目录不存在")
 
-    with job_lock:
-        if domain in active:
-            raise HTTPException(409, detail={"message": "业务域正在构建", "id": active[domain]})
-        job_id = uuid4().hex
-        jobs[job_id] = {"id": job_id, "domain": domain, "status": "queued"}
-        active[domain] = job_id
-        executor.submit(run_job, job_id, domain, source, request.verify_content if request else False)
-        return dict(jobs[job_id])
+    job_id = uuid4().hex
+    log_file = f"build-logs/{domain}/{job_id}.log"
+    with storage.connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        require_idle(db, domain)
+        db.execute("INSERT INTO build_tasks (id, domain, status, queued_at, log_file) VALUES (?, ?, 'queued', ?, ?)",
+                   (job_id, domain, timestamp(), log_file))
+        task = db.execute("SELECT * FROM build_tasks WHERE id=?", (job_id,)).fetchone()
+    try:
+        executor.submit(run_job, job_id, domain, source, request.verify_content if request else False, log_file)
+    except RuntimeError as exc:
+        with storage.connection() as db:
+            finish_task(db, job_id, "failed", error=str(exc))
+        raise HTTPException(503, detail={"message": "无法提交构建任务", "domain": domain, "id": job_id}) from exc
+    return task_view(task)
+
+
+@router.post("/api/tasks/{job_id}/cancel")
+def cancel_task(job_id: str):
+    with storage.connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        task = db.execute("SELECT * FROM build_tasks WHERE id=?", (job_id,)).fetchone()
+        if task is None:
+            raise HTTPException(404, "构建任务不存在")
+        if task["status"] == "queued":
+            finish_task(db, job_id, "cancelled")
+        elif task["status"] == "running":
+            db.execute("UPDATE build_tasks SET status='cancelling' WHERE id=?", (job_id,))
+        elif task["status"] not in {"cancelling", "cancelled"}:
+            raise HTTPException(409, detail={"message": "构建任务已结束", **task_view(task)})
+        task = db.execute("SELECT * FROM build_tasks WHERE id=?", (job_id,)).fetchone()
+    return task_view(task)
+
+
+@router.get("/api/tasks")
+def list_tasks(status: TaskFilter = "active", domain: str | None = None,
+               limit: int = Query(default=50, ge=1, le=200), offset: int = Query(default=0, ge=0)):
+    filters, params = [], []
+    if status == "active":
+        filters.append("status IN ('queued', 'running', 'cancelling')")
+    elif status != "all":
+        filters.append("status=?")
+        params.append(status)
+    if domain is not None:
+        filters.append("domain=?")
+        params.append(domain)
+    where = " WHERE " + " AND ".join(filters) if filters else ""
+    with storage.connection() as db:
+        db.execute("BEGIN")
+        count = db.execute("SELECT COUNT(*) FROM build_tasks" + where, params).fetchone()[0]
+        tasks = db.execute("SELECT * FROM build_tasks" + where + " ORDER BY queued_at DESC, rowid DESC LIMIT ? OFFSET ?",
+                           [*params, limit, offset]).fetchall()
+    return {"tasks": [task_view(task) for task in tasks], "count": count}
 
 
 @router.get("/api/knowledge/domains/{domain}/build/{job_id}")
 def build_status(domain: str, job_id: str):
-    with job_lock:
-        job = jobs.get(job_id)
-        if job is None or job["domain"] != domain:
-            raise HTTPException(404, "构建任务不存在")
-        return dict(job)
+    with storage.connection() as db:
+        task = db.execute("SELECT * FROM build_tasks WHERE id=? AND domain=?", (job_id, domain)).fetchone()
+    if task is None:
+        raise HTTPException(404, "构建任务不存在")
+    return task_view(task)
 
 
 @router.get("/api/domain/{domain}/status")
 def domain_status(domain: str):
-    with job_lock:
-        latest = next((job for job in reversed(jobs.values()) if job["domain"] == domain), None)
-        return dict(latest) if latest else {"domain": domain, "status": "idle"}
+    with storage.connection() as db:
+        latest = db.execute("SELECT * FROM build_tasks WHERE domain=? ORDER BY queued_at DESC, rowid DESC LIMIT 1",
+                            (domain,)).fetchone()
+    return task_view(latest) if latest else {"domain": domain, "status": "idle"}

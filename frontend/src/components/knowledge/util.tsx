@@ -1,5 +1,5 @@
-import { useEffect, useSyncExternalStore, type AnchorHTMLAttributes } from 'react';
-import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useSyncExternalStore, type AnchorHTMLAttributes } from 'react';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 
 export type Page = { id: string; title: string; folder_id: string; date?: string; tags?: string[] };
 export type Folder = { id: string; title: string; parent_id: string | null; kind?: string };
@@ -261,6 +261,37 @@ export function isFolderPath(path: string): boolean {
   return folderPaths.has(path);
 }
 
+export function attachmentUrl(href: string, prefix?: string | null) {
+  if (!prefix || href.startsWith('//')) return null;
+  const path = '/' + href.replace(/^(?:\.\.?\/)+/, '').replace(/^\//, '');
+  if (!path.startsWith(prefix + '/')) return null;
+  const url = new URL(path, 'https://knowledge.local');
+  return url.pathname.startsWith(prefix + '/') ? url.pathname + url.search + url.hash : null;
+}
+
+export function useKnowledgeLinks(domain: string, folder?: string | null) {
+  const attachmentPrefix = useQuery({
+    queryKey: ['knowledge-attachments'],
+    staleTime: Infinity,
+    retry: false,
+    queryFn: ({ signal }) => read<{ url_path: string | null }>('/api/knowledge/attachments', signal),
+  }).data?.url_path;
+  const link = useCallback((href: string) => {
+    const file = attachmentUrl(href, attachmentPrefix);
+    if (file) return file;
+    if (/^(?:[a-z][a-z\d+.-]*:|\/\/|[?#])/i.test(href)) return href;
+    const url = new URL(href, 'https://knowledge.local' + (folder || '/').replace(/\/$/, '') + '/');
+    const path = decodeURIComponent(url.pathname);
+    const name = path.split('/').pop()?.replace(/\.(md|html)$/i, '') || '';
+    const pageId = resolvePageId(name);
+    if (pageId) return address(domain, pageId) + url.hash;
+    const folderPath = path.replace(/\/index(?:\.md|\.html)?$|\/$/i, '') || '/';
+    if (isFolderPath(folderPath)) return address(domain, folderPath, true);
+    return address(domain, name);
+  }, [domain, folder, attachmentPrefix]);
+  return { link, attachmentPrefix };
+}
+
 // Warm the cache while the pointer rests on a link, so the click itself is instant.
 export function prefetch(queryClient: ReturnType<typeof useQueryClient>, domain: string, to: string) {
   const params = new URLSearchParams(to);
@@ -286,4 +317,20 @@ export function Link({ to, domain, ...rest }: { to: string; domain: string } & O
     e.preventDefault();
     navigate(to);
   }} />;
+}
+
+export function knowledgePageTarget(href: string) {
+  if (!href || href.startsWith('#') || !URL.canParse(href, window.location.href)) return;
+  const target = new URL(href, window.location.href);
+  const readerPath = (path: string) => path.replace(/\/index\.html$/, '/');
+  if (target.origin !== window.location.origin || readerPath(target.pathname) !== readerPath(window.location.pathname)) return;
+  const domain = target.searchParams.get('knowledge');
+  const pageId = target.searchParams.get('page');
+  if (domain && pageId) return { domain, pageId };
+}
+
+export function PageTitleLink({ domain, to, pageId, label, readOnly = false }: { domain: string; to: string; pageId: string; label: string; readOnly?: boolean }) {
+  const page = useQuery({ ...pageQuery(domain, false, pageId), retry: false });
+  const title = page.data?.title?.trim() || label;
+  return readOnly ? <>{title}</> : <Link domain={domain} to={to}>{title}</Link>;
 }

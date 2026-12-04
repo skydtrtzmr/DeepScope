@@ -31,6 +31,7 @@ type CanvasProps = {
   onOpen?: (node: ViewNode) => void; onExplore?: (node: ViewNode) => void; onHover?: (id: string | null) => void;
   categoryColors?: Map<string, string>; frameBeforeEntry?: boolean;
   wheelZoom?: boolean; controls?: boolean; layout?: 'force' | 'hierarchy';
+  nodeLabelFontSize?: number;
   display?: Partial<DisplaySettings>;
   elementStates?: Record<string, string[]>; trackSelection?: boolean;
 };
@@ -46,7 +47,7 @@ const forceLayout = {
 export const GraphDarkMode = createContext(false);
 
 export function ExplorerCanvas({ view, contextId, selectedId, onClear, onSelect, onToggle, onOpen, onExplore, onHover,
-  categoryColors, frameBeforeEntry = false, elementStates, trackSelection = false, wheelZoom = true, controls, layout = 'force', display }: CanvasProps) {
+  categoryColors, frameBeforeEntry = false, elementStates, trackSelection = false, wheelZoom = true, controls, layout = 'force', nodeLabelFontSize = 11, display }: CanvasProps) {
   const dark = useContext(GraphDarkMode);
   const container = useRef<HTMLDivElement>(null);
   const graph = useRef<Graph | null>(null);
@@ -62,11 +63,30 @@ export function ExplorerCanvas({ view, contextId, selectedId, onClear, onSelect,
   const drawnView = useRef<Projection | null>(null);
   useEffect(() => {
     if (!container.current) return;
+    const relatedStroke = dark ? '#a5b4fc' : '#6258e8';
+    const focusStroke = dark ? '#c4b5fd' : '#5145cd';
+    const focusLabel = { labelFontSize: nodeLabelFontSize, labelFontWeight: 700 };
     const instance = new Graph({ container: container.current, autoResize: true, padding: frameBeforeEntry ? 20 : 0, animation: { duration: 250 },
       behaviors: ['drag-canvas', ...(wheelZoom ? ['zoom-canvas'] : []), layout === 'force' ? { type: SINGLE_NODE_FORCE_DRAG, fixed: false } : 'drag-element'],
       layout: layout === 'hierarchy' ? { type: 'antv-dagre', rankdir: 'LR', ranksep: 140, nodesep: 40 } : { ...forceLayout, preLayout: frameBeforeEntry, animation: true },
-      node: { type: 'circle', style: { opacity: 1, halo: false, labelText: d => String(d.data?.label ?? ''), labelPlacement: 'bottom', labelFill: dark ? '#e6edf5' : '#0f172a', labelFontSize: 11, labelBackground: true, labelBackgroundFill: dark ? '#172230' : '#ffffff', labelBackgroundOpacity: 0.6, labelPadding: [2, 6], shadowColor: 'rgba(0,0,0,0.08)', shadowBlur: 4, cursor: 'grab' }, state: { selected: { stroke: dark ? '#b9d9ed' : '#396782', lineWidth: 1.8, halo: true, haloStroke: '#789cb4', haloLineWidth: 5, haloStrokeOpacity: .22 }, highlighted: { halo: true, haloLineWidth: 7, haloStroke: '#6366f1', haloStrokeOpacity: .15 }, related: { stroke: '#52627e', lineWidth: 2 }, muted: { opacity: 0.65 } } },
-      edge: { type: d => String(d.type ?? 'line'), style: { opacity: 1, lineWidth: 1 }, state: { related: { stroke: dark ? '#96bad1' : '#62859c', lineWidth: 1.6, labelFill: '#312e81' }, muted: { opacity: 0.55 } } },
+      node: {
+        type: 'circle',
+        style: { opacity: 1, halo: false, labelText: d => String(d.data?.label ?? ''), labelPlacement: 'bottom', labelFill: dark ? '#e6edf5' : '#0f172a', labelFontSize: nodeLabelFontSize, labelBackground: true, labelBackgroundFill: dark ? '#172230' : '#ffffff', labelBackgroundOpacity: 0.6, labelPadding: [2, 6], shadowColor: 'rgba(0,0,0,0.08)', shadowBlur: 4, cursor: 'grab' },
+        state: {
+          selected: { ...focusLabel, stroke: focusStroke, lineWidth: 3.2, halo: true, haloStroke: focusStroke, haloLineWidth: 12, haloStrokeOpacity: 0.26 },
+          highlighted: { ...focusLabel, stroke: focusStroke, lineWidth: 3, halo: true, haloStroke: focusStroke, haloLineWidth: 8, haloStrokeOpacity: 0.24 },
+          related: { stroke: relatedStroke, lineWidth: 2.5, halo: true, haloStroke: relatedStroke, haloLineWidth: 6, haloStrokeOpacity: 0.16 },
+          muted: { opacity: 0.58 },
+        },
+      },
+      edge: {
+        type: d => String(d.type ?? 'line'),
+        style: { opacity: 1, lineWidth: 1 },
+        state: {
+          related: { stroke: relatedStroke, lineWidth: 2.4, halo: true, haloStroke: relatedStroke, haloLineWidth: 8, haloStrokeOpacity: 0.18, labelFill: dark ? '#e0e7ff' : '#312e81' },
+          muted: { opacity: 0.45 },
+        },
+      },
     });
     instance.once('afterdraw', () => {
       if (!frameBeforeEntry && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -123,7 +143,7 @@ export function ExplorerCanvas({ view, contextId, selectedId, onClear, onSelect,
       else if (node && ['both', 'dblclick'].includes(current.current.trigger)) current.current.onExplore?.(node);
     });
     return () => { cancelClick(); graph.current = null; ready.current = false; drawnView.current = null; lastContext.current = ''; instance.destroy(); };
-  }, [layout, frameBeforeEntry, wheelZoom, dark]);
+  }, [layout, frameBeforeEntry, wheelZoom, dark, nodeLabelFontSize]);
   useEffect(() => {
     const instance = graph.current;
     if (!instance) return;
@@ -202,7 +222,7 @@ export function ExplorerCanvas({ view, contextId, selectedId, onClear, onSelect,
       if (!cancelled) setError('');
     }).catch(e => { if (!cancelled) setError(e instanceof Error ? e.message : '画布渲染失败'); });
     return () => { cancelled = true; };
-  }, [view, contextId, frameBeforeEntry, colors, layout, display, dark]);
+  }, [view, contextId, frameBeforeEntry, colors, layout, display, dark, nodeLabelFontSize]);
   useEffect(() => {
     const instance = graph.current;
     if (instance && !dragging.current && drawnView.current === current.current.view) {

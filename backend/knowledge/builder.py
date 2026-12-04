@@ -187,9 +187,11 @@ def resolve_link(href, names, folders):
     return name
 
 
-def scan(source):
+def scan(source, check_cancel=None):
     files, folders = {}, {"/"}
     for path in sorted(source.rglob("*")):
+        if check_cancel:
+            check_cancel()
         relative = path.relative_to(source).as_posix()
         if not path.resolve().is_relative_to(source):
             raise ValueError(f"Path resolves outside the source: {path}")
@@ -205,10 +207,13 @@ def folder_of(path):
     return "/" + "/".join(PurePosixPath(path).parts[:-1])
 
 
-def update_files(connection, source, files, previous, verify_content):
+def update_files(connection, source, files, previous, verify_content, progress=None):
     added = changed = 0
     unseen = set(previous)
-    for path, signature in files.items():
+    total = len(files)
+    for processed, (path, signature) in enumerate(files.items()):
+        if progress:
+            progress("files", processed, total)
         folder_id = folder_of(path)
         stem = PurePosixPath(path).stem
         is_index = stem.casefold() == "index"
@@ -245,6 +250,8 @@ def update_files(connection, source, files, previous, verify_content):
             fts_upsert(connection, stem, "page", title, fts_tags(attributes), body)
         added += old is None
         changed += old is not None
+    if progress:
+        progress("files", total, total)
     for folder_id, stem in unseen:
         if stem is None:
             folder_title = PurePosixPath(folder_id).name or source.name
@@ -259,13 +266,15 @@ def update_files(connection, source, files, previous, verify_content):
     return {"added": added, "changed": changed, "deleted": len(unseen)}
 
 
-def update_graph(connection, names, folders):
+def update_graph(connection, names, folders, check_cancel=None):
     connection.execute("DELETE FROM edges")
     connection.execute("DELETE FROM nodes WHERE folder_id IS NULL")
     edges, extra = set(), {}
     for page, metadata, links in connection.execute(
         "SELECT id, frontmatter, raw_links FROM nodes WHERE type='entity'"
     ):
+        if check_cancel:
+            check_cancel()
         for href in json.loads(links):
             target = resolve_link(href, names, folders)
             if target and target != page:
@@ -287,7 +296,7 @@ def update_graph(connection, names, folders):
     connection.executemany("INSERT INTO edges VALUES (?,?,?)", sorted(edges))
 
 
-def build_snapshot(source, directory, *, verify_content=False):
+def build_snapshot(source, directory, *, verify_content=False, progress=None, check_cancel=None):
     source, directory = Path(source).resolve(), Path(directory).resolve()
     if not source.is_dir() or directory.is_relative_to(source):
         raise ValueError("Use an existing Markdown directory and a separate SQLite directory")
@@ -320,7 +329,11 @@ def build_snapshot(source, directory, *, verify_content=False):
         elif version != SCHEMA_VERSION:
             raise ValueError("Unsupported knowledge database schema")
         ensure_search_fts(connection)
-        files, directory_ids = scan(source)
+        if progress:
+            progress("scan")
+        files, directory_ids = scan(source, check_cancel)
+        if progress:
+            progress("prepare", 0, len(files))
         old_dirs = {row[0] for row in connection.execute("SELECT id FROM folders")}
         for folder_id in sorted(directory_ids - old_dirs):
             folder = PurePosixPath(folder_id)
@@ -332,6 +345,8 @@ def build_snapshot(source, directory, *, verify_content=False):
         names, seen = {}, {}
         folders = {PurePosixPath(id_).name.casefold() for id_ in directory_ids}
         for path in files:
+            if check_cancel:
+                check_cancel()
             file = PurePosixPath(path)
             key = file.stem.casefold()
             identity = (folder_of(path), key) if key == "index" else key
@@ -347,7 +362,7 @@ def build_snapshot(source, directory, *, verify_content=False):
                 "UNION ALL SELECT id,NULL,mtime_ns,size,digest FROM folders WHERE digest IS NOT NULL"
             )
         }
-        stats = update_files(connection, source, files, previous, verify_content)
+        stats = update_files(connection, source, files, previous, verify_content, progress)
         removed_dirs = old_dirs - directory_ids
         connection.executemany("DELETE FROM folders WHERE id=?", [(id_,) for id_ in removed_dirs])
         connection.executemany(
@@ -355,11 +370,17 @@ def build_snapshot(source, directory, *, verify_content=False):
         )
         content_changed = version != SCHEMA_VERSION or directory_ids != old_dirs or any(stats.values())
         if content_changed:
-            update_graph(connection, names, folders)
+            if progress:
+                progress("graph")
+            update_graph(connection, names, folders, check_cancel)
         stats["nodes"] = connection.execute("SELECT count(*) FROM nodes").fetchone()[0]
         stats["edges"] = connection.execute("SELECT count(*) FROM edges").fetchone()[0]
-        if (files, directory_ids) != scan(source):
+        if progress:
+            progress("verify_source")
+        if (files, directory_ids) != scan(source, check_cancel):
             raise ValueError("Markdown files changed during the build; retry after the write batch finishes")
+        if progress:
+            progress("commit")
         return {**stats, "snapshot": target.name, "published": content_changed}
 
 

@@ -1,7 +1,7 @@
 import type { Projection, ViewNode } from '@/types/graph-view';
 import { subjectKey, type NeighborPage, type NeighborNode } from './util';
 
-export function subjectTitle(page: NeighborNode) {
+export function subjectTitle(page: Parameters<typeof subjectKey>[0]) {
   return page.subject?.title ?? ({ tag: '标签', virtual: '未生成页面', entity: '其他关联', '/': '根目录' }[subjectKey(page)] ?? subjectKey(page).replace(/^\//, ''));
 }
 
