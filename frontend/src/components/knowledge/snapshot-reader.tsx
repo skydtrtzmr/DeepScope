@@ -19,13 +19,17 @@ import { DimensionValue, FolderScopeGraph } from './dimensions';
 import { SearchButton, SearchOverlay } from './search';
 import { Article, stripTitle, buildToc, type TocEntry } from './knowledge-article';
 import { NoteProperties } from './note-properties';
+import { formatNodeLabel } from '@/lib/graph-label';
 import './snapshot-reader.css';
 
 type KnowledgeAppConfig = GraphSettings & { knowledgeTitle?: string };
 
 // Local graph, top of the right sidebar (Quartz graph widget).
 // Neighbours are aggregated (not filtered): grouped into one node per value of the
-type GroupPage = NeighborPage & { groups: {value:string;label:string;count:number;path?:string[]}[] };
+type GroupPage = NeighborPage & { groups: {
+  value: string; label: string; count: number; path?: string[];
+  kind?: 'subject-group' | 'dimension-group'; subject?: string; dimension?: string; dimensionLabel?: string;
+}[] };
 const groupResults = (queries: UseQueryResult<GroupPage>[]) => ({ pages: queries.map(q => q.data), error: queries.find(q=>q.error)?.error?.message });
 
 function RelatedList({ tree, domain, directions, defaultOpen, depth = 0 }: {
@@ -142,7 +146,11 @@ function Related({ domain, page, config }: { domain: string; page: Body; config?
       for (const e of slice.edges) allEdges.set(edgeKey(e),e);
       for (const g of slice.groups) {
         const id=JSON.stringify(g.path ?? [...JSON.parse(key),g.value]);
-        nodes.push({id,subjectGroup:depth === 1,label:g.label+' · '+g.count,kind:'group',depth,parentId:parent,count:g.count,expanded:expanded.has(id)});
+        const subjectGroup = g.kind === 'subject-group' || (!g.kind && depth === 1);
+        const labelInfo = subjectGroup
+          ? { role: 'subject-group' as const, subject: g.subject ?? g.label, value: g.subject ?? g.label }
+          : { role: 'dimension-group' as const, subject: g.subject, dimension: g.dimension ?? '', dimensionLabel: g.dimensionLabel, value: g.value };
+        nodes.push({id, subjectGroup, label: labelInfo.value, labelInfo, kind:'group',depth,parentId:parent,count:g.count,expanded:expanded.has(id)});
         membership(parent,id);
         if(expanded.has(id)) branch(id,id,depth+1);
       }
@@ -212,7 +220,7 @@ function Related({ domain, page, config }: { domain: string; page: Body; config?
     selectedId={selected} onSelect={pick} onOpen={n => navigate(address(domain, n.id))} onToggle={toggleGroup} onClear={() => select(null)} />;
   const controls = <div className="graph-controls">
     {selectedNode?.kind === 'group' && <button onClick={() => toggleGroup(selectedNode)}>{selectedNode.expanded ? '收起分类' : '展开分类'}</button>}
-    {selectedNode?.kind === 'entity' && selectedNode.id !== page.id && <Link domain={domain} to={address(domain, selectedNode.id)}>打开「{selectedNode.label}」</Link>}
+    {selectedNode?.kind === 'entity' && selectedNode.id !== page.id && <Link domain={domain} to={address(domain, selectedNode.id)}>打开「{formatNodeLabel(selectedNode, false)}」</Link>}
     {grouped && more && <button onClick={more.load}>{more.label}</button>}<button onClick={reset}>重置图谱</button>
   </div>;
   return <div className="graph">

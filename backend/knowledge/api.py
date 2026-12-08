@@ -939,7 +939,17 @@ def neighbor_groups(domain: str, request: NeighborGroupQuery):
                 subject = branch[0] if branch else value
                 title = titles.get(subject, subject.strip("/") or "根目录")
                 label = f"{title} / {fields[len(branch)-1]}：{value}" if branch else title
-                groups.append({"value": value, "label": label, "count": len(members), "path": [*branch, value]})
+                dimension = fields[len(branch)-1] if branch else None
+                groups.append({
+                    "value": value,
+                    "label": label,
+                    "kind": "dimension-group" if dimension else "subject-group",
+                    "subject": title,
+                    "dimension": dimension,
+                    "dimensionLabel": dimension,
+                    "count": len(members),
+                    "path": [*branch, value],
+                })
             else:
                 loose.extend(members)
         loose.sort(key=lambda row: row["id"])

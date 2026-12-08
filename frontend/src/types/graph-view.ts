@@ -7,9 +7,16 @@ export interface Entity {
   typeLabel?: string;
   properties: Record<string, string | null | undefined>;
 }
+
+export type NodeLabelInfo =
+  | { role: 'entity'; subject?: string; value: string }
+  | { role: 'subject-group'; subject: string; value: string }
+  | { role: 'dimension-group'; subject?: string; dimension: string; dimensionLabel?: string; value: string };
+
 export interface ViewNode {
   id: string; label: string; kind: 'anchor' | 'scope' | 'group' | 'entity';
   style?: NodeStyle; subjectGroup?: boolean;
+  labelInfo?: NodeLabelInfo;
   entity?: Entity; count?: number; shown?: number; expanded?: boolean;
   parentId?: string; depth: number; memberIds?: string[];
 }

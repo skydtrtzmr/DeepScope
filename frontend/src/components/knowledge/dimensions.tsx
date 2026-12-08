@@ -14,6 +14,7 @@ import type { Projection, ViewNode } from '@/types/graph-view';
 import { getRelatedNodes } from '@/lib/related-nodes';
 import { selectionStates } from '@/lib/graph-presentation';
 import { getNodeColor } from '@/lib/graph-color';
+import { formatNodeLabel } from '@/lib/graph-label';
 import { appendScopeBatches, scopeRelationId, takeScopeBatch, type ScopeBatch } from '@/lib/scope-graph';
 import { address, base, classificationAddress, dimensionAddress, dimensionValueQuery, neighborsQuery, pageQuery, Link, navigate, read, subjectKey, useDimensionValueLabel, useFolderTitle, type DimensionPath, type NeighborPage, type ScopeGraphResponse } from './util';
 
@@ -83,7 +84,13 @@ function ScopeGraph({ data, domain, contextId, path, matchFirstAny, title, globa
         if (nodes.size >= NODE_LIMIT && !nodes.has(id)) continue;
         ids.set(n.id, id);
         if (group) branches.set(id, { folder: group.folder, path: trail, parentId });
-        nodes.set(id, { id, subjectGroup: group?.subject, label: group ? (group.subject ? '' : group.field + '：') + n.title + '（' + group.count + '）' : n.title,
+        const subject = group ? subjectTitles.get(group.folder) ?? n.title : undefined;
+        const labelInfo = group
+          ? group.subject
+            ? { role: 'subject-group' as const, subject: subject!, value: subject! }
+            : { role: 'dimension-group' as const, subject, dimension: group.field, dimensionLabel: group.field, value: n.title }
+          : { role: 'entity' as const, subject: subjectTitle(n, subjectTitles), value: n.title };
+        nodes.set(id, { id, subjectGroup: group?.subject, label: labelInfo.value, labelInfo,
           kind: group ? 'group' : 'entity', count: group?.count, parentId, depth, expanded: !!expanded[id],
           entity: group ? undefined : { id, label: n.title, type: subjectKey(n), typeLabel: subjectTitle(n, subjectTitles), properties: {} } });
         if (parentId) {
@@ -272,7 +279,7 @@ function ScopeGraph({ data, domain, contextId, path, matchFirstAny, title, globa
     {!expandedOnly && !large && (errorMessage || graphMessage) && <p className="dim-selected-hint" role={errorMessage ? 'alert' : 'status'}>{errorMessage || graphMessage}</p>}
     {!expandedOnly && !large && selectedNode && (
       <p className="dim-selected-hint">
-        已选中「{selectedNode.label}」 {toggleButton} {more} <Link domain={domain} to={nodeAddress(selectedNode)}>{selectedNode.kind === 'group' ? '打开子分类' : '打开页面'}</Link>
+        已选中「{formatNodeLabel(selectedNode)}」 {toggleButton} {more} <Link domain={domain} to={nodeAddress(selectedNode)}>{selectedNode.kind === 'group' ? '打开子分类' : '打开页面'}</Link>
       </p>
     )}
   </>;

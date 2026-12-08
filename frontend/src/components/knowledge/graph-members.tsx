@@ -1,9 +1,10 @@
 import type { Projection, ViewNode } from '@/types/graph-view';
 import { RelatedNodeList } from '../graph/associated-node--list';
 import { getNodeColor } from '@/lib/graph-color';
+import { formatNodeLabel, nodeCategoryLabel, nodeValueLabel } from '@/lib/graph-label';
 
 export function nodeName(node: ViewNode) {
-  return node.kind === 'group' ? node.label.replace(/(?:（\d+）|\s*·\s*\d+)$/, '').trim() : node.label;
+  return formatNodeLabel(node);
 }
 
 export function GraphMembers({ view, node, select, hover, highlighted, colors }: {
@@ -14,13 +15,9 @@ export function GraphMembers({ view, node, select, hover, highlighted, colors }:
   const members = view.nodes.filter(n => children.has(n.id));
   if (!members.length) return null;
   const nodes = members.map(member => {
-    const name = nodeName(member);
     const type = member.entity?.type;
-    const separator = member.kind === 'group' ? name.indexOf('：') : -1;
-    const label = separator < 0 ? name : name.slice(separator + 1);
-    const category = member.kind === 'group'
-      ? separator < 0 ? '下级分类' : '按' + name.slice(0, separator).split(' / ').pop() + '分类'
-      : member.entity?.typeLabel;
+    const label = member.kind === 'group' ? nodeValueLabel(member) : member.label;
+    const category = nodeCategoryLabel(member);
     return { id: member.id, label, category, depth: 1, style: { fill: type ? colors.get(type) ?? getNodeColor(type) : getNodeColor(label) },
       description: member.count == null ? undefined : `${member.count} 个实体` };
   });

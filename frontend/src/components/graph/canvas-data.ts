@@ -2,6 +2,7 @@ import type { GraphData } from '@antv/g6';
 import type { DisplaySettings } from '@/types/graph';
 import type { Projection } from '@/types/graph-view';
 import { getNodeColor } from '@/lib/graph-color';
+import { formatCanvasNodeLabel, nodeLabelInfo } from '@/lib/graph-label';
 
 type Point = { x: number; y: number };
 function groupBy<T>(items: T[], key: (item: T) => string | undefined) {
@@ -48,15 +49,26 @@ export function canvasData(view: Projection, positions: Map<string, Point>, cent
       positions.set(node.id, position);
     }
     const size = node.kind === 'anchor' || node.kind === 'scope' ? 36 : 28;
-    const groupValue = node.label.replace(/(?:（\d+）|\s*·\s*\d+)$/, '').trim();
+    const labelInfo = nodeLabelInfo(node);
+    const groupValue = labelInfo?.role === 'dimension-group' ? labelInfo.value : labelInfo?.value ?? node.label;
     const tier = Math.min(3, Math.max(0, node.depth - 1));
     const groupColor = /(?:^|：)未分类$/.test(groupValue) ? '#64748b' : getNodeColor(groupValue);
     const fill = group ? groupColor + '38' : colors.get(category ?? '') ?? getNodeColor(category);
-    const categoryLabel = node.entity?.typeLabel ?? category;
+    const labelText = formatCanvasNodeLabel(node, display?.showCategoryLabel === true || group);
+    const groupLabelStyle = group ? {
+      // Keep the graph labels light: emphasis comes from type hierarchy, not a card-like border.
+      labelFontWeight: node.subjectGroup ? 700 : 500,
+      labelBackground: true,
+      labelBackgroundFill: dark ? '#172230' : '#ffffff',
+      labelBackgroundOpacity: node.subjectGroup ? 0.76 : 0.64,
+      labelBackgroundLineWidth: 0,
+      labelPadding: node.subjectGroup ? [1, 3] : [1, 4],
+      labelLineHeight: 17,
+    } : {};
     return {
       id: node.id, states: states[node.id],
-      data: { label: display?.showCategoryLabel && categoryLabel ? categoryLabel + '：' + node.label : group ? groupValue : node.label },
-      style: { ...position, labelFontWeight: node.subjectGroup ? 700 : 400, labelWordWrap: true, labelMaxWidth: 180, labelMaxLines: 3,
+      data: { label: labelText },
+      style: { ...position, labelFontWeight: 400, labelWordWrap: true, labelMaxWidth: 180, labelMaxLines: 3, ...groupLabelStyle,
         size: group ? Math.max(52 - tier * 6, String(node.count ?? 0).length * 10 + 12) : node.style?.radius ?? size,
         ...(group ? { iconText: String(node.count ?? node.memberIds?.length ?? ''), iconFill: dark ? '#eef4fb' : '#23374b', iconFontSize: 15, iconFontWeight: 600 } : {}), fill: node.style?.fill ?? fill,
         stroke: node.style?.stroke ?? (group ? groupColor : '#334155'),

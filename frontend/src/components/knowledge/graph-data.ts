@@ -7,8 +7,10 @@ export function subjectTitle(page: Parameters<typeof subjectKey>[0], titles?: Re
 }
 
 export function pageNode(page: NeighborNode, depth: number, parentId?: string, subjectTitles?: ReadonlyMap<string, string>): ViewNode {
+  const subject = subjectTitle(page, subjectTitles);
   return { id: page.id, label: page.title, kind: parentId ? 'entity' : 'anchor', depth, parentId,
-    entity: { id: page.id, label: page.title, type: subjectKey(page), typeLabel: subjectTitle(page, subjectTitles), properties: {} } };
+    labelInfo: { role: 'entity', subject, value: page.title },
+    entity: { id: page.id, label: page.title, type: subjectKey(page), typeLabel: subject, properties: {} } };
 }
 
 export type Edge = NeighborPage['edges'][number];
