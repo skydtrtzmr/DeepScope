@@ -1,5 +1,5 @@
 /* ============ Shell ============ */
-.knowledge-reader{color:var(--knowledge-text,#343a40);background:var(--knowledge-surface,#fff);height:100dvh;display:flex;flex-direction:column}
+.knowledge-reader{color:var(--knowledge-text,#343a40);background:var(--knowledge-surface,#fff);height:100vh;display:flex;flex-direction:column}
 .knowledge-reader header{display:flex;align-items:center;gap:20px;padding:14px 24px;border-bottom:1px solid var(--knowledge-border,#d9e1e8)}
 .knowledge-reader header a{margin-left:auto}
 .knowledge-reader select{border:1px solid var(--knowledge-border,#c7d2df);border-radius:5px;padding:4px 10px}
@@ -14,7 +14,7 @@
 .knowledge-domain-switcher summary{display:grid;place-items:center;width:28px;height:28px;border-radius:5px;color:var(--knowledge-link,#455d72);cursor:pointer;list-style:none}
 .knowledge-domain-switcher summary::-webkit-details-marker{display:none}
 .knowledge-domain-switcher summary:hover,.knowledge-domain-switcher details[open] summary{background:var(--knowledge-hover,#edf4fa)}
-.knowledge-domain-options{position:absolute;z-index:10;inset-block-start:100%;inset-inline-start:0;width:max-content;min-width:10rem;max-width:min(20rem,calc(100vw - 7rem));max-height:50dvh;overflow:auto;margin:4px 0 0;padding:4px;list-style:none;border:1px solid var(--knowledge-border,#d9e1e8);border-radius:8px;background:var(--knowledge-surface,#fff);box-shadow:0 6px 18px #192a3b22}
+.knowledge-domain-options{position:absolute;z-index:10;inset-block-start:100%;inset-inline-start:0;width:max-content;min-width:10rem;max-width:min(20rem,calc(100vw - 7rem));max-height:50vh;overflow:auto;margin:4px 0 0;padding:4px;list-style:none;border:1px solid var(--knowledge-border,#d9e1e8);border-radius:8px;background:var(--knowledge-surface,#fff);box-shadow:0 6px 18px #192a3b22}
 .knowledge-reader header .knowledge-domain-options a{display:block;margin:0;padding:7px 10px;border-radius:4px;color:var(--knowledge-link,#225c86);overflow-wrap:anywhere}
 .knowledge-domain-options a:hover,.knowledge-domain-options a:focus-visible{background:var(--knowledge-hover,#edf4fa)}
 
@@ -363,7 +363,7 @@ ul.toc-content .depth-3{padding-left:3rem}
 }
 .dim-scope-chip button:hover{background:var(--knowledge-hover,#d8e8f4);color:var(--knowledge-link,#284b63)}
 .dim-truncated{color:var(--knowledge-text,#a33424);font-size:13px}
-.dim-subgraph{height:clamp(360px,58dvh,620px);margin:0 0 20px}
+.dim-subgraph{height:clamp(360px,58vh,620px);margin:0 0 20px}
 .dim-selected-hint{font-size:13px;color:var(--knowledge-muted,#868e96);margin:6px 0 0}
 .dim-selected-hint a{color:var(--knowledge-link,#225c86)}
 .dim-group{margin:0 0 22px}
@@ -409,7 +409,7 @@ ul.toc-content .depth-3{padding-left:3rem}
 .dir-group-chevron svg{transition:transform .15s ease}
 .dir-group-icon{color:var(--knowledge-link,#5782a8)}
 .dir-group-count{color:var(--knowledge-link,#526578);background:var(--knowledge-hover,#e6edf4);padding:1px 6px;border-radius:5px;font-size:12px;font-variant-numeric:tabular-nums}
-.knowledge-graph-dialog{position:fixed;inset:0;margin:auto;width:min(1440px,96vw);height:min(900px,90dvh);max-width:none;max-height:96dvh;padding:0;border:1px solid var(--knowledge-border,#d9e1e8);border-radius:10px;background:var(--knowledge-surface,#fff);color:var(--knowledge-link,#263745);overflow:hidden}
+.knowledge-graph-dialog{position:fixed;inset:0;margin:auto;width:min(1440px,96vw);height:min(900px,90vh);max-width:none;max-height:96vh;padding:0;border:1px solid var(--knowledge-border,#d9e1e8);border-radius:10px;background:var(--knowledge-surface,#fff);color:var(--knowledge-link,#263745);overflow:hidden}
 .knowledge-graph-dialog[open]{display:flex;flex-direction:column}
 .knowledge-graph-dialog::backdrop{background:#17243670}
 
@@ -430,7 +430,7 @@ ul.toc-content .depth-3{padding-left:3rem}
 .floating-toc{position:sticky;top:12px;height:0;z-index:4;display:flex;justify-content:flex-end;pointer-events:none}
 .floating-toc-button{pointer-events:auto;display:grid;place-items:center;width:34px;height:34px;background:var(--knowledge-surface,#fff);border:1px solid var(--knowledge-border,#d7e0e8);border-radius:7px;color:var(--knowledge-link,#455d72);transform:translateX(min(28px,2vw))}
 .floating-toc-button:hover,.floating-toc-button[aria-expanded=true]{background:var(--knowledge-raised,#edf4fa);color:var(--knowledge-link,#254f73)}
-.floating-toc-panel{pointer-events:auto;position:absolute;right:0;top:41px;width:min(270px,84vw);max-height: min(380px,55dvh);overflow:auto;padding:12px;border:1px solid var(--knowledge-border,#d9e1e8);border-radius:8px;background:var(--knowledge-surface,#fff);box-shadow:0 8px 26px #13243620}
+.floating-toc-panel{pointer-events:auto;position:absolute;right:0;top:41px;width:min(270px,84vw);max-height:min(380px,55vh);overflow:auto;padding:12px;border:1px solid var(--knowledge-border,#d9e1e8);border-radius:8px;background:var(--knowledge-surface,#fff);box-shadow:0 8px 26px #13243620}
 .floating-toc-panel .toc-content>li>a{opacity:1;color:var(--knowledge-link,#526579);padding:4px 6px;border-radius:4px}
 .floating-toc-panel .toc-content>li>a.in-view,.floating-toc-panel .toc-content>li>a:hover{color:var(--knowledge-link,#244d6e);background:var(--knowledge-raised,#edf4fa)}
 
@@ -471,7 +471,15 @@ ul.toc-content .depth-3{padding-left:3rem}
 .global-graph-header h2{font-size:17px;font-weight:600}
 .global-graph-content{overflow:auto;padding:0 18px 14px}
 .global-graph-content .folder-scope-graph{max-width:none}
-.global-graph-content .dim-subgraph{height:clamp(230px,65dvh,700px)}
+.global-graph-content .dim-subgraph{height:clamp(230px,65vh,700px)}
+@supports (height:1dvh){
+  .knowledge-reader{height:100dvh}
+  .knowledge-domain-options{max-height:50dvh}
+  .dim-subgraph{height:clamp(360px,58dvh,620px)}
+  .knowledge-graph-dialog{height:min(900px,90dvh);max-height:96dvh}
+  .floating-toc-panel{max-height:min(380px,55dvh)}
+  .global-graph-content .dim-subgraph{height:clamp(230px,65dvh,700px)}
+}
 @media(max-width:520px){.knowledge-view-tools{gap:0;flex-wrap:wrap}.knowledge-reader header>strong{min-width:0;overflow-wrap:anywhere}}
 
 .knowledge-reader.dark{
