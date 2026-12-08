@@ -1,6 +1,20 @@
 import { useCallback, useEffect, useSyncExternalStore, type AnchorHTMLAttributes } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 
+/**
+ * The newer static URL validation API is unavailable in the older Chromium
+ * runtime used by some supported browsers. Use the broadly supported URL
+ * constructor instead.
+ */
+export function canParseUrl(input: string | URL, base?: string | URL): boolean {
+  try {
+    new URL(input, base);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export type Page = { id: string; title: string; folder_id: string; date?: string; tags?: string[] };
 export type Folder = { id: string; title: string; parent_id: string | null; kind?: string };
 export type Body = { id: string; title: string; type: string; body_md: string | null; folder_id?: string; frontmatter?: Record<string, unknown>; display_fields?: string[] | null };
@@ -291,7 +305,7 @@ export function attachmentUrl(href: string, prefix?: string | null) {
 }
 
 export function localAttachmentDownload(href: string, prefix: string | null | undefined, filename: string | boolean) {
-  if (!prefix || !URL.canParse(href, window.location.href)) return;
+  if (!prefix || !canParseUrl(href, window.location.href)) return;
   const file = attachmentUrl(href, prefix);
   const url = new URL(file ?? href, window.location.href);
   if (url.origin !== window.location.origin || !url.pathname.startsWith(prefix + '/')) return;
@@ -342,7 +356,7 @@ export function prefetch(queryClient: ReturnType<typeof useQueryClient>, domain:
 
 export function Link({ to, domain, ...rest }: { to: string; domain: string } & Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'>) {
   const queryClient = useQueryClient();
-  if (/^(?:https?:|\/\/)/i.test(to) && URL.canParse(to, window.location.href)
+  if (/^(?:https?:|\/\/)/i.test(to) && canParseUrl(to, window.location.href)
       && new URL(to, window.location.href).origin !== window.location.origin) {
     return <a {...rest} href={to} target="_blank" rel="noopener noreferrer" />;
   }
@@ -356,7 +370,7 @@ export function Link({ to, domain, ...rest }: { to: string; domain: string } & O
 }
 
 export function knowledgePageTarget(href: string) {
-  if (!href || href.startsWith('#') || !URL.canParse(href, window.location.href)) return;
+  if (!href || href.startsWith('#') || !canParseUrl(href, window.location.href)) return;
   const target = new URL(href, window.location.href);
   const readerPath = (path: string) => path.replace(/\/index\.html$/, '/');
   if (target.origin !== window.location.origin || readerPath(target.pathname) !== readerPath(window.location.pathname)) return;
