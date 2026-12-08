@@ -1,0 +1,10 @@
+{
+  "listen_addr": "0.0.0.0:9766",
+  "input_dir": "./input/",
+  "data_dir": "./data/",
+  "frontend_dir": "./frontend/dist-knowledge-base/",
+  "attachments": {
+    "directory": "./FileAssets/",
+    "url_path": "FileAssets"
+  }
+}
