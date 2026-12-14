@@ -1,38 +1,54 @@
 # DeepScope
 
-**使用安装包**　解压后按 [启动说明](./启动说明.md) 创建虚拟环境、安装依赖并用该环境启动，访问 http://localhost:9766/ ，按 Ctrl+C 停止。
+DeepScope 用一套通用前端同时支持 **Markdown 知识库服务**和**旧版 DeepScope 图谱服务**。两者共用图谱画布和节点详情侧栏，只需部署一份 `frontend/dist/`。
 
-**从源码发布**　使用 Python 3.12 和 Node.js 22.12+，首次执行 `npm --prefix frontend ci`，再运行 `python package_release.py`。每次只生成 `release/DeepScope.zip`，配置来自 `config.example.json` 和 `frontend/public/app-config.json`。若已构建可加 `--skip-build`。
+| 访问入口 | 页面和数据来源 |
+|---|---|
+| `/` 或 `/?knowledge=业务域` | 默认打开知识库。文章、局部图谱和放大后的图谱都从知识库服务获取数据。 |
+| `/?node=123&m=3&n=2` | 沿用旧版链接，通过 `node` 传入节点 ID。前端向图谱服务查询该节点，并按 `m` 指定的广度和 `n` 指定的深度展开。 |
+| `/?graph` | 不指定节点时，由图谱服务返回初始图谱。 |
 
-**源码交付**　运行 `python package_source.py` 生成 `release/DeepScope-source.zip`。无需构建，包含源码、测试、示例代码和重新发布所需的文件，不含依赖目录、构建产物、实际数据及本机 `config.json`。解压后按上面的源码发布命令生成安装包。
+指定节点时直接使用 `?node=...` 即可，无需加 `?graph`。
 
-**第三方接口示例**　[examples/third_party_graph](./examples/third_party_graph/Readme.md) 提供独立测试数据源，默认端口 8002，仅供开发联调，不随安装包交付。
+[快速启动](#快速启动) · [服务地址](#服务地址) · [构建与交付](#构建与交付) · [部署与运维](#部署与运维) · [知识库配置、发布和迁移](#知识库配置发布和迁移) · [接口设计](#接口设计) · [测试指南](#测试指南)
 
-图谱、知识库、工作台和局部预览共用 `frontend/dist/`。在 frontend 目录安装依赖后执行一次 `npm run build`。同一份产物可以放在站点根目录，也可以挂到 `/deepscope/`。
+## 快速启动
 
-| 场景 | 入口示例 | 数据来源 |
+解压安装包，按 [Python 启动说明](./知识库Python环境启动说明.md) 安装依赖。在已激活的虚拟环境中运行 `python start.py`，打开 [http://localhost:9766/](http://localhost:9766/)，按 Ctrl+C 停止。自带的 Python 服务同时托管前端和知识库 API，无需单独启动前端。
+
+使用 Docker 时参阅 [Docker 部署文档](./知识库Docker部署文档.md)。
+
+## 服务地址
+
+网页端口和默认首页由 `config.json` 中的 `listen_addr` 和 `frontend_home_path` 控制。前端请求的数据服务在 `frontend/dist/app-config.json` 中配置。
+
+| 配置项 | 默认值 | 用途 |
 |---|---|---|
-| 原有站点 | `/?node=123&m=3&n=2` | `app-config.json` 中的 `thirdPartyGraph.baseUrl`，可用 `?api=` 覆盖 |
-| Python 知识库服务 | `/` 或 `/deepscope/index.html?knowledge=` | 默认服务的知识库 API |
-| 在知识库服务打开图谱 | `/deepscope/index.html?node=123` 或 `/?node=123` | 同一套标准图谱接口 |
-| 工作台嵌入 | `/deepscope/workbench.html?domain=domain1` | 默认服务的工作台接口 |
+| `defaultApiBaseUrl` | `""` | 知识库和工作台接口。留空时跟随当前网页地址。 |
+| `graphApi.baseUrl` | `http://localhost:8002` | 兼容旧版协议的图谱服务。`?api=` 可以临时覆盖该地址。 |
 
-知识库服务可同时托管图谱和知识库页面，无需 Nginx。前端配置 `dist/app-config.json` 中，`defaultApiBaseUrl` 指定知识库和工作台服务，留空使用当前站点。独立图谱使用 `thirdPartyGraph.baseUrl`。标准图谱后端默认仍为 `http://localhost:8002`，远程用户访问时请将其改成浏览器可达的地址并允许跨域。旧链接可继续使用原站点的域名、端口与路径。
+仅使用知识库时无需启动外部图谱服务。接入远程图谱时，填写浏览器可访问的服务地址，并按需配置跨域访问。开发联调可用 [graph-demo](./graph-demo/Readme.md)，示例后端不随安装包交付。
 
-升级时保留已有配置和数据，将 `config.json` 中的 `frontend_dir` 改为 `./frontend/dist/`，迁移已有的 `app-config.json` 自定义项。已有 Docker 容器可将新 dist 内容复制到原绑定的静态目录并保持原配置，或按部署文档更新挂载并重建容器。
+同一份前端也可挂载在 `/deepscope/` 下，例如 `/deepscope/index.html?node=123`。工作台嵌入入口为 `/deepscope/workbench.html?domain=domain1`。
 
-麒麟服务器使用 Docker 运行环境镜像部署时，按 [Docker 部署文档](./知识库Docker部署文档.md)操作，包含镜像构建、离线交付、文件挂载及 systemd 服务配置。
+## 构建与交付
 
-- [服务器环境前提](#服务器环境前提)
-- [知识库部署文件清单](#知识库部署文件清单)
-- [Markdown 知识库联网安装与启动](#markdown-知识库联网安装与启动)
-- [Markdown 知识库 Linux 离线部署](#markdown-知识库-linux-离线部署)
-- [安装后启动知识库](#安装后启动知识库)
-- [Linux systemd 服务部署](#linux-systemd-服务部署)
-- [知识库配置、发布和迁移](#知识库配置发布和迁移)
-- [接口设计](#接口设计) · [测试指南](#测试指南)
+在项目根目录执行以下命令。
 
-## 服务器环境前提
+| 交付内容 | 命令 | 输出 |
+|---|---|---|
+| 安装包 | `python package_release.py` | `release/DeepScope.zip` |
+| 源码包 | `python package_source.py` | `release/DeepScope-source.zip` |
+
+构建安装包需要 Python 3.12 和 Node.js 22.12+。首次执行 `npm --prefix frontend ci` 安装依赖。发布脚本默认构建前端，已有构建产物时可加 `--skip-build`。配置来自 `config.example.json` 和 `frontend/public/app-config.json`。
+
+源码包包含代码、测试、示例和重新发布所需的文件，排除依赖目录、构建产物、实际数据和本机 `config.json`。
+
+## 部署与运维
+
+[环境要求](#服务器环境前提) · [文件清单](#知识库部署文件清单) · [联网安装](#markdown-知识库联网安装与启动) · [Linux 离线部署](#markdown-知识库-linux-离线部署) · [启动服务](#安装后启动知识库) · [systemd](#linux-systemd-服务部署)
+
+### 服务器环境前提
 
 部署前先安装好所选版本的 Python。采用 uv 安装依赖时，也先安装好 uv。Python 和 uv 的安装作为服务器环境准备单独完成。项目的 `offline/` 只存放 Python 依赖包。
 
@@ -56,7 +72,7 @@ python3 --version
 
 使用 uv 时再检查 `uv --version`。使用 pip 时，创建虚拟环境后执行该环境的 `python -m pip --version`。第三方依赖统一按后面的安装步骤处理。
 
-## 知识库部署文件清单
+### 知识库部署文件清单
 
 联网部署由服务器下载项目依赖，离线部署提前下载依赖包并复制到服务器。两种方式均先完成上面的服务器环境准备。两种方式均按下表复制到服务器的同一个 `DeepScope/` 目录，保留相对路径。下面采用在准备机完成前端构建、服务器提供页面和 API 的方式。
 
@@ -90,44 +106,15 @@ DeepScope/
 
 联网部署时，在准备机构建前端、按表复制文件，然后在服务器的 `DeepScope/` 根目录执行[后端安装命令](#markdown-知识库联网安装与启动)，完成后按[启动步骤](#安装后启动知识库)运行。服务器直接提供已构建的前端。若选择在服务器构建前端，则先复制 `frontend/` 的源码、`public/`、HTML、`package.json`、`package-lock.json` 和构建配置，并在服务器准备 Node.js 后执行前端构建步骤。
 
-
 离线部署时，先在联网准备机生成前端和离线材料，按表复制文件，再执行[离线安装](#在离线服务器安装)和[启动步骤](#安装后启动知识库)。虚拟环境在目标服务器上重新创建。
 
-迁移已有知识库时复制 | 迁移已有知识库时复制 | 同时包含 `knowledge.db` 和 `snapshots/`。全新部署会初始化数据目录 |
-| `input/` | 需要在服务器从 Markdown 构建时复制 | 需要在服务器从 Markdown 构建时复制 | 保留业务域子目录 |
-| `attachments/` | 使用本地附件时复制 | 使用本地附件时复制 | 实际位置按 `attachments.directory` 配置 |
-| `offline/wheels/` | 由服务器联网安装依赖 | 必需 | 按服务器平台及所选 Python 版本准备 |
+#### 升级与迁移
 
-例如，使用已有知识库且服务器已有 Python 的部署目录为：
-
-```text
-DeepScope/
-├── start.py
-├── config.json
-├── backend/
-│   └── knowledge/
-├── frontend/
-│   └── dist/
-├── data/                         # 已有知识库
-├── input/                        # 按需
-├── attachments/                  # 按需
-└── offline/
-    └── wheels/                   # 离线安装时携带
-```
-
-联网部署时，在准备机构建前端、按表复制文件，然后在服务器的 `DeepScope/` 根目录执行[后端安装命令](#markdown-知识库联网安装与启动)，完成后按[启动步骤](#安装后启动知识库)运行。服务器直接提供已构建的前端。若选择在服务器构建前端，则先复制 `frontend/` 的源码、`public/`、HTML、`package.json`、`package-lock.json` 和构建配置，并在服务器准备 Node.js 后执行前端构建步骤。
-
-
-离线部署时，先在联网准备机生成前端和离线材料，按表复制文件，再执行[离线安装](#在离线服务器安装)和[启动步骤](#安装后启动知识库)。虚拟环境在目标服务器上重新创建。
-
-打包命令：
-```
-.\.venv-knowledge\Scripts\python.exe backend\tools\package_release.py --skip-build
-```
+升级时保留已有配置和数据，将 `config.json` 中的 `frontend_dir` 改为 `./frontend/dist/`，迁移已有的 `app-config.json` 自定义项。已有 Docker 容器可将新 dist 内容复制到原绑定的静态目录并保持原配置，或按部署文档更新挂载并重建容器。
 
 迁移已有知识库时，先停止源服务，再复制完整 `data/`，保持主库和快照的一致性。配置使用自定义目录时，复制对应实际目录并更新服务器配置。
 
-## Markdown 知识库联网安装与启动
+### Markdown 知识库联网安装与启动
 
 构建前端需要 Node.js 22.12+。知识库的安装命令可以使用本机的 CPython，例如 3.12 或 3.14。以下步骤从仓库根目录开始。
 
@@ -171,11 +158,11 @@ python3 -m venv .venv-knowledge
 
 先确认版本输出是准备使用的 Python。若默认解释器版本不同，Windows 可将 `py` 换成 `py -3.14`，Linux 可将 `python3` 换成 `python3.14` 或解释器完整路径。安装完成后按[安装后启动知识库](#安装后启动知识库)选择启动命令。
 
-## Markdown 知识库 Linux 离线部署
+### Markdown 知识库 Linux 离线部署
 
 以下以 Linux x86_64、glibc 2.17+、CPython 3.12 为示例。离线下载需要明确目标 Python 版本，选择 3.14 时按下面的版本对应表调整下载和创建环境命令。准备机可以是 Windows 或 Linux，下载的 wheels 必须匹配服务器平台及已安装的 Python。ARM64、Alpine 等环境需要调整目标平台参数。
 
-### 在联网机器准备
+#### 在联网机器准备
 
 1. 按[前端构建步骤](#markdown-知识库联网安装与启动)生成 `frontend/dist/`。前端可以在 Windows 上构建。
 2. 在 Windows PowerShell 或 Linux 上指定目标平台下载 wheels。从仓库根目录运行下面这条命令，下载 Linux x86_64 / CPython 3.12 的包：
@@ -188,7 +175,7 @@ python3 -m venv .venv-knowledge
 
 3. 按[知识库部署文件清单](#知识库部署文件清单)的离线服务器列复制文件。`offline/wheels/` 中的 `.whl` 是普通文件，可直接在 Windows 下载、复制到 Linux。
 
-### 确认服务器环境并填写平台参数
+#### 确认服务器环境并填写平台参数
 
 使用普通的 64 位 CPython 时，`--implementation cp` 和其他安装选项保持原样。需要确认平台，以及目标 Python 的主次版本。版本和 ABI 按下面的对应关系一起填写：
 
@@ -256,7 +243,7 @@ python3.12 -m pip debug --verbose
 
 这些参数用于选择兼容的依赖包。服务器先完成前面的 Python 环境准备。本文示例的平台参数已显式指定，Windows 准备机可以直接下载 Linux wheels。跨平台下载的默认行为见 [pip download 文档](https://pip.pypa.io/en/stable/cli/pip_download/)。
 
-### 在离线服务器安装
+#### 在离线服务器安装
 
 确认服务器环境检查通过后，在部署目录根目录执行。以下以服务器已安装 Python 3.12 为例，使用 3.14 时替换版本号。
 
@@ -275,7 +262,7 @@ python3 -m venv .venv-knowledge
 
 两种安装方式都只使用本地 wheels。离线服务器直接使用前端产物，无需安装 Node.js。上线前核对 `config.json` 中的目录和监听地址。
 
-## 安装后启动知识库
+### 安装后启动知识库
 
 下面三种方式都从仓库根目录开始，均无需激活虚拟环境。前端由知识库后端提供，启动一次即可。请使用单工作进程部署，构建任务由该进程调度，任务记录保存在 `data_dir` 下的 `knowledge.db` 中。
 
@@ -301,7 +288,7 @@ cd backend
 
 启动后打开 [DeepScope 知识库](http://127.0.0.1:9766/) 或 [API 文档](http://127.0.0.1:9766/docs)。远程访问时换成部署服务器的域名或 IP，端口以 `listen_addr` 为准。
 
-## Linux systemd 服务部署
+### Linux systemd 服务部署
 
 联网和离线安装完成后，使用同一份服务配置。以下示例将项目部署在 `/opt/DeepScope`，用现有的普通部署用户运行。根据实际情况修改部署路径，确保该用户能读取代码、配置、前端和原稿，能写入 `config.json` 中配置的 `data_dir` 及其内容，使用附件时也能读取附件目录。虚拟环境须在目标服务器创建，且运行用户能访问其 Python 解释器。
 
@@ -374,7 +361,7 @@ sudo systemctl stop deepscope.service
 | `listen_addr` | HTTP 监听地址，仓库当前配置为 `0.0.0.0:9766`。 |
 | `input_dir` | Markdown 根目录，按业务域分子目录，例如 `input/wte-train/`。 |
 | `data_dir` | 存放主库 `knowledge.db`、正式快照 `snapshots/<业务域>.sqlite` 和构建日志 `build-logs/`。 |
-| `frontend_home_path` | 仅控制自带服务访问 `/` 时的首页。默认 `/deepscope/index.html?knowledge=`，也可用 `/deepscope/index.html?example=original`。旧链接的查询参数优先。 |
+| `frontend_home_path` | 仅控制自带服务访问 `/` 时的首页。默认 `/deepscope/index.html?knowledge=`，也可用 `/deepscope/index.html?graph`。旧链接的查询参数优先。 |
 | `frontend_dir` | 前端构建产物目录，默认为 `frontend/dist/`。 |
 | `attachments` | 附件目录和 URL 前缀，当前配置将 `FileAssets/` 映射到 `/FileAssets/`。省略该项可关闭附件服务。 |
 

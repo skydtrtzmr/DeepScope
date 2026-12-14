@@ -32,7 +32,7 @@ export function AppContent() {
 
   const params = new URLSearchParams(window.location.search);
   const hasModelMetadata = fullData?.nodes.some(n => Array.isArray(n.data?.columns) || n.data?.physicalName);
-  const entityEntry = params.has('node') || params.get('example') === 'original' || (params.has('data') && !hasModelMetadata);
+  const entityEntry = !hasModelMetadata || params.has('node') || params.has('graph') || params.get('example') === 'original';
   const colors = useMemo(() => buildCategoryColorMap(fullData?.nodes.map(n => n.category) ?? []), [fullData]);
   const selected = fullData?.nodes.find(n => n.id === selectedNodeId);
   const { bfsExpandNode, loadMoreNeighbors, isLoading, getNeighborButtonState } = useGraphStore();
@@ -42,7 +42,7 @@ export function AppContent() {
   // 加载外部配置文件
   useEffect(() => {
     // 端点路径
-    // 优先级：代码默认值 → thirdPartyGraph.endpoints → URL 参数 ?api-xxx=
+    // 优先级：代码默认值 → graphApi.endpoints → URL 参数 ?api-xxx=
     if (graphEndpoints) {
       setEndpointPaths(graphEndpoints);
     }
@@ -57,7 +57,7 @@ export function AppContent() {
       setEndpointPaths(urlOverrides);
     }
     // Token 认证
-    // 优先级：thirdPartyGraph.auth → URL 参数 ?token=
+    // 优先级：graphApi.auth → URL 参数 ?token=
     if (graphAuth) {
       setTokenConfig({
         enabled: graphAuth.enabled !== false,

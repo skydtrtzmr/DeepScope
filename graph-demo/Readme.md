@@ -2,11 +2,11 @@
 
 这是旧 DeepScope 测试后端，模拟外部图谱服务器。只用于联调，包含测试令牌和模拟接口。主服务和安装包均不依赖它。
 
-从 DeepScope 根目录执行 `uv run --directory examples/third_party_graph --locked python server.py --port 8002`，按 Ctrl+C 关闭。使用 Python 3.14，首次运行需联网安装依赖。默认仅监听本机。
+从 DeepScope 根目录执行 `uv run --directory graph-demo --locked python server.py --port 8002`，按 Ctrl+C 关闭。使用 Python 3.14，首次运行需联网安装依赖。默认仅监听本机。
 
-主服务端口在 `config.json` 的 `listen_addr` 中设置。示例端口对应 `frontend/dist/app-config.json` 的 `thirdPartyGraph.baseUrl`。打开 http://localhost:9766/?example=original 或 http://localhost:9766/?node=项目/proj-00093&m=3&n=2 。换端口时可用 `?example=original&api=http://127.0.0.1:9000` 临时指定。
+主服务端口在 `config.json` 的 `listen_addr` 中设置。示例端口对应 `frontend/dist/app-config.json` 的 `graphApi.baseUrl`。打开 http://localhost:9766/?graph 或 http://localhost:9766/?node=项目/proj-00093&m=3&n=2 。换端口时可用 `?api=http://127.0.0.1:9000` 临时指定。
 
-本机已从旧项目复制 demo-core.db 和 demo-region.db 的 SQLite 快照。数据库由 Git 忽略。新检出没有数据库时，可按下节生成 demo-defect，访问 `/?example=original&domain=demo-defect`。以下命令在本示例目录执行。
+本机已从旧项目复制 demo-core.db 和 demo-region.db 的 SQLite 快照。数据库由 Git 忽略。新检出没有数据库时，可按下节生成 demo-defect，访问 `/?domain=demo-defect`。以下命令在本示例目录执行。
 
 ## 测试业务域 `demo-defect`（缺陷处置中的关联知识应用）
 
@@ -40,7 +40,7 @@ uv run python server.py 8002
 ```
 
 启动日志会打印 `默认域: demo-defect`；若指定的域不存在会告警并回退。
-此时前端直接访问 `http://localhost:9766/?example=original` 即可浏览该域，右键节点（`display.expandTrigger` 默认 `rightclick`）展开关联。
+此时前端直接访问 `http://localhost:9766/?graph` 即可浏览该域，右键节点（`display.expandTrigger` 默认 `rightclick`）展开关联。
 
 ## 知识图谱聚合接口 v1（Mock）
 

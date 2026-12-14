@@ -21,7 +21,8 @@ MODULES = (
 
 def release_files():
     for name in (
-        "start.py", "Python环境启动说明.md", "知识库Docker部署文档.md", "backend/knowledge/requirements.txt",
+        "start.py", "Readme.md", "知识库Python环境启动说明.md", "知识库Docker部署文档.md",
+        "backend/knowledge/requirements.txt",
         "deploy/docker/runtime.Dockerfile", "deploy/docker/runtime.Dockerfile.dockerignore",
     ):
         yield ROOT / name, name

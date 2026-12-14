@@ -19,4 +19,5 @@ __pycache__/
 /release
 
 /.release-history/
-/examples/third_party_graph/.venv/
+/graph-demo/.venv/
+/.venv

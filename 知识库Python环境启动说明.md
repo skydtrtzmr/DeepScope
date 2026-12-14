@@ -1,6 +1,6 @@
 # 知识库Python环境启动说明
 
-解压到可写目录，在该目录打开终端。以下两种方式任选一种。默认访问 http://localhost:9766/ 。新安装没有业务数据，首页显示空知识库是正常的。
+解压到可写目录，在该目录打开终端。默认访问 http://localhost:9766/ 。新安装没有业务数据，首页显示空知识库是正常的。
 
 ## Python
 
@@ -20,11 +20,17 @@ python -m venv .venv
 .\.venv\Scripts\python.exe start.py
 ```
 
-### **Linux / macOS** 首次执行前两行，以后只执行最后一行。
+### **Linux / macOS**
+
+创建虚拟环境，安装依赖：
 
 ```sh
 python3 -m venv .venv
 ./.venv/bin/python -m pip install -r backend/knowledge/requirements.txt
+```
+
+启动服务：
+```sh
 ./.venv/bin/python start.py
 ```
 
@@ -33,5 +39,7 @@ python3 -m venv .venv
 ## 配置文件调整
 
 - Python 端口和首页见 `config.json`。
-- 默认服务跟随网页地址。对接第三方图谱服务时，在 `frontend/dist/app-config.json` 修改 `thirdPartyGraph.baseUrl`，打开 http://localhost:9766/?example=original 。远程访问时将 localhost 换成实际服务器地址。
+- 知识库首页为 http://localhost:9766/ ，局部图谱跟随知识库服务。
+- 通用图谱直接传参，例如 http://localhost:9766/?node=项目/proj-00093&m=3&n=2 。节点 ID 由图谱服务提供。未指定节点时打开 http://localhost:9766/?graph 。
+- 第三方图谱服务地址在 `frontend/dist/app-config.json` 的 `graphApi.baseUrl` 中设置。远程访问时将 localhost 换成对应服务器地址。
 - 升级前先停止服务并备份，保留原有配置、数据、Markdown原稿和附件。请勿直接覆盖现场配置。

@@ -2,7 +2,7 @@
 
 本文档描述图谱追踪应用 DeepScope 的后端需实现的全部 HTTP 接口、数据模型及前端 URL 入参规范。
 
-> 前端配置相关（`thirdPartyGraph.baseUrl`、探索/高亮/显示默认值等）请参见 [`frontend/Readme.md`](./frontend/Readme.md)。
+> 前端配置相关（`graphApi.baseUrl`、探索/高亮/显示默认值等）请参见 [`frontend/Readme.md`](./frontend/Readme.md)。
 
 ---
 
@@ -349,7 +349,7 @@ GET /api/graph/nodes?ids=项目/proj-00093,项目/proj-00171,项目/proj-00172&d
 
 ## 4. 前端 URL 参数
 
-前端支持通过 URL 查询参数直接指定首屏节点，同时也支持通过 URL 参数覆盖 API 基础地址和各个接口的端点路径。
+自带服务默认在 `/` 打开知识库。通用图谱直接使用 `/?node=节点ID&m=3&n=2`、`/?domain=业务域` 或 `/?api=服务地址`，无需额外前缀。要加载默认初始图谱，使用 `/?graph`。
 
 ### 4.1 参数说明
 
@@ -360,7 +360,7 @@ GET /api/graph/nodes?ids=项目/proj-00093,项目/proj-00171,项目/proj-00172&d
 | `expand` | string | 否 | `0` 时仅选中不展开；默认展开 |
 | `m` | int | 否 | 初始展开广度（每层邻居数），独立于 UI 滑块 |
 | `n` | int | 否 | 初始展开深度（间接层数），独立于 UI 滑块 |
-| `api` | string | 否 | 替换 API 基础地址（可带路径前缀）。缺 `http://` 时自动补全，优先级高于 `app-config.json` 中的 `thirdPartyGraph.baseUrl`，如 `?api=192.168.1.7:9000`（自动补为 `http://192.168.1.7:9000`）或 `?api=http://other-server:9000/api/v2` |
+| `api` | string | 否 | 替换 API 基础地址（可带路径前缀）。缺 `http://` 时自动补全，优先级高于 `app-config.json` 中的 `graphApi.baseUrl`，如 `?api=192.168.1.7:9000`（自动补为 `http://192.168.1.7:9000`）或 `?api=http://other-server:9000/api/v2` |
 | `api-domains` | string | 否 | 覆盖 domains 端点路径，如 `?api-domains=/v2/domains` |
 | `api-initial` | string | 否 | 覆盖 initial 图谱加载端点路径，如 `?api-initial=/v2/graph/initial` |
 | `api-expand` | string | 否 | 覆盖 expand 节点展开端点路径，如 `?api-expand=/v2/graph/expand` |
@@ -372,42 +372,42 @@ GET /api/graph/nodes?ids=项目/proj-00093,项目/proj-00171,项目/proj-00172&d
 #### 优先级链
 
 ```
-代码默认路径 → app-config.json thirdPartyGraph.endpoints → URL 参数 ?api-xxx=
+代码默认路径 → app-config.json graphApi.endpoints → URL 参数 ?api-xxx=
 ```
 
 最终请求 URL = `api 基础地址 + 端点路径`
 
 | 参数组合 | 最终请求 URL |
 |----------|-------------|
-| 无任何 api 参数 | `(config thirdPartyGraph.baseUrl) + (config thirdPartyGraph.endpoints 默认路径)` |
-| 仅 `?api=http://a.com:9000` | `http://a.com:9000 + (config thirdPartyGraph.endpoints 默认路径)` |
-| 仅 `?api-expand=/v2/expand` | `(config thirdPartyGraph.baseUrl) + /v2/expand` |
+| 无任何 api 参数 | `(config graphApi.baseUrl) + (config graphApi.endpoints 默认路径)` |
+| 仅 `?api=http://a.com:9000` | `http://a.com:9000 + (config graphApi.endpoints 默认路径)` |
+| 仅 `?api-expand=/v2/expand` | `(config graphApi.baseUrl) + /v2/expand` |
 | `?api=http://a.com:9000&api-expand=/v2/expand` | `http://a.com:9000/v2/expand` |
-| `?api=http://a.com:9000/api/v2` | `http://a.com:9000/api/v2 + (config thirdPartyGraph.endpoints 默认路径)` |
+| `?api=http://a.com:9000/api/v2` | `http://a.com:9000/api/v2 + (config graphApi.endpoints 默认路径)` |
 
 ### 4.2 示例
 
 ```
 # 完整示例：指定节点 + 广度 + 深度
-http://localhost:4173/?domain=demo-region&node=人员/person-00022&m=10&n=2
+http://localhost:9766/?domain=demo-region&node=人员/person-00022&m=10&n=2
 
 # 仅指定节点（不展开，适合嵌入场景）
-http://localhost:4173/?node=人员/person-00022&expand=0
+http://localhost:9766/?node=人员/person-00022&expand=0
 
-# 替换 API 基础地址（覆盖 app-config.json 中的 thirdPartyGraph.baseUrl）
-http://localhost:4173/?api=http://localhost:8002
+# 替换 API 基础地址（覆盖 app-config.json 中的 graphApi.baseUrl）
+http://localhost:9766/?api=http://localhost:8002
 
 # 替换基础地址并包含路径前缀
-http://localhost:4173/?api=http://localhost:8002/api/v2
+http://localhost:9766/?api=http://localhost:8002/api/v2
 
 # 单独覆盖 expand 端点路径
-http://localhost:4173/?api-expand=/v2/graph/expand
+http://localhost:9766/?api-expand=/v2/graph/expand
 
 # 完整组合：替换基础地址 + 覆盖多个端点
-http://localhost:4173/?node=日志/20260325000001&m=5&n=2&api=http://a.com:9000&api-expand=/v2/graph/expand&api-nodes=/v2/graph/nodes
+http://localhost:9766/?node=日志/20260325000001&m=5&n=2&api=http://a.com:9000&api-expand=/v2/graph/expand&api-nodes=/v2/graph/nodes
 
 # 带筛选条件（filter 参数需 encodeURIComponent 编码）
-http://localhost:4173/?filter=%7B%22project%22%3A%22aaa%22%2C%22type%22%3A%5B%22%E9%A1%B9%E7%9B%AE%22%2C%22%E4%BA%BA%E5%91%98%22%5D%7D
+http://localhost:9766/?filter=%7B%22project%22%3A%22aaa%22%2C%22type%22%3A%5B%22%E9%A1%B9%E7%9B%AE%22%2C%22%E4%BA%BA%E5%91%98%22%5D%7D
 # 解码后 filter={"project":"aaa","type":["项目","人员"]}
 ```
 
@@ -419,7 +419,7 @@ http://localhost:4173/?filter=%7B%22project%22%3A%22aaa%22%2C%22type%22%3A%5B%22
 
 > `m`/`n` 仅影响首屏初始展开，与操作界面中用户可调的滑块配置互不干扰。
 
-> 接口路径完全可配置：基础地址由 `?api=` 或 `app-config.json` 中的 `thirdPartyGraph.baseUrl` 决定，每个端点路径由 `?api-xxx=` 或 `app-config.json` 中的 `thirdPartyGraph.endpoints` 决定。
+> 接口路径完全可配置：基础地址由 `?api=` 或 `app-config.json` 中的 `graphApi.baseUrl` 决定，每个端点路径由 `?api-xxx=` 或 `app-config.json` 中的 `graphApi.endpoints` 决定。
 
 ---
 
@@ -431,10 +431,10 @@ DeepScope 前端支持 Bearer Token 认证，适用于部署在需要身份验�
 
 | 方式 | 说明 |
 |------|------|
-| `app-config.json` → `thirdPartyGraph.auth.enabled` | 启用/禁用 token 认证（默认禁用） |
-| `app-config.json` → `thirdPartyGraph.auth.tokenEndpoint` | Token 刷新端点路径（默认 `/api/Auth/replaceToken`） |
+| `app-config.json` → `graphApi.auth.enabled` | 启用/禁用 token 认证（默认禁用） |
+| `app-config.json` → `graphApi.auth.tokenEndpoint` | Token 刷新端点路径（默认 `/api/Auth/replaceToken`） |
 | URL 参数 `?token=<JWT>` | 传入 JWT token，优先级高于配置文件 |
-| `app-config.json` → `thirdPartyGraph.auth.tokenParam` | URL 参数名（默认 `token`），外部跳转时可通过该参数传入 token |
+| `app-config.json` → `graphApi.auth.tokenParam` | URL 参数名（默认 `token`），外部跳转时可通过该参数传入 token |
 
 ### 5.2 请求头
 
@@ -459,10 +459,10 @@ Authorization: Bearer <JWT token>
 
 ```bash
 # 启用 token 认证 + 传入 token
-http://localhost:4173/?token=eyJhbGciOiJIUzI1NiIs...
+http://localhost:9766/?token=eyJhbGciOiJIUzI1NiIs...
 
 # 完整示例：指定节点 + token
-http://localhost:4173/?domain=demo-core&node=人员/person-00022&m=5&n=2&token=eyJhbGciOiJIUzI1NiIs...
+http://localhost:9766/?domain=demo-core&node=人员/person-00022&m=5&n=2&token=eyJhbGciOiJIUzI1NiIs...
 ```
 
 > Token 仅存储在内存中（`_token` 变量），页面刷新后丢失，需通过 URL 参数重新传入。

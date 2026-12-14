@@ -2,8 +2,8 @@
   "_前端访问": "网页地址跟随托管 dist 的服务。自带 Python 服务的端口和首页见根目录 config.json 的 listen_addr 和 frontend_home_path。这里的接口地址不会改变网页地址。",
   "_默认服务": "通常留空，知识库、局部图谱、附件和工作台使用当前网站的协议、主机和端口。仅在接口单独部署时填写服务地址或代理前缀。",
   "defaultApiBaseUrl": "",
-  "_第三方图谱": "只用知识库时无需修改。接入标准图谱接口时，修改下方 baseUrl。localhost 指浏览器所在电脑。旧链接的 ?api= 只覆盖此地址。",
-  "thirdPartyGraph": {
+  "_第三方图谱": "通用图谱用 /?graph 打开，指定节点可直接用 /?node=节点ID。只用知识库时无需修改。接入标准图谱接口时，修改下方 baseUrl。localhost 指浏览器所在电脑。旧链接的 ?api= 只覆盖此地址。",
+  "graphApi": {
     "baseUrl": "http://localhost:8002",
     "_接口路径": "标准接口保持默认。只有第三方路径不同时才修改 endpoints。",
     "endpoints": {

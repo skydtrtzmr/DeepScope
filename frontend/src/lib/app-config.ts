@@ -9,11 +9,12 @@ export type GraphSettings = {
   maxTotalNodes?: number;
 };
 
-type GraphService = Partial<typeof defaults.thirdPartyGraph>;
+type GraphService = Partial<typeof defaults.graphApi>;
 type AppConfig = GraphSettings & {
   knowledgeTitle?: string;
   categoryColors?: typeof defaults.categoryColors;
   defaultApiBaseUrl?: string;
+  graphApi?: GraphService;
   thirdPartyGraph?: GraphService;
   // Older deployments keep these three settings at the top level.
   apiBaseUrl?: string;
@@ -33,8 +34,9 @@ async function loadConfig(): Promise<AppConfig> {
 
 // All entries read the same runtime file once, before issuing any API requests.
 export const config = await loadConfig();
-export const graphEndpoints = config.thirdPartyGraph?.endpoints ?? config.apiEndpoints;
-export const graphAuth = config.thirdPartyGraph?.auth ?? config.auth;
+const graph = config.graphApi ?? config.thirdPartyGraph;
+export const graphEndpoints = graph?.endpoints ?? config.apiEndpoints;
+export const graphAuth = graph?.auth ?? config.auth;
 const normalize = (value?: string) => typeof value === 'string' ? value.trim().replace(/\/+$/, '') : '';
 export const defaultBase = normalize(config.defaultApiBaseUrl);
 
@@ -42,4 +44,4 @@ export const defaultBase = normalize(config.defaultApiBaseUrl);
 const override = normalize(new URLSearchParams(location.search).get('api') ?? '');
 export const graphBase = override
   ? (/^https?:\/\//i.test(override) ? override : 'http://' + override)
-  : normalize(config.thirdPartyGraph?.baseUrl ?? config.apiBaseUrl);
+  : normalize(graph?.baseUrl ?? config.apiBaseUrl);

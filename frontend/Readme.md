@@ -22,9 +22,9 @@
 | 字段 | 随包配置 | 请求范围 |
 |------|------|------|
 | `defaultApiBaseUrl` | `""` | 知识库、局部图谱、附件、工作台和实时聚合。目标服务需提供对应接口。 |
-| `thirdPartyGraph.baseUrl` | `"http://localhost:8002"` | 标准图谱查询、展开、邻居和令牌刷新。`?api=` 只覆盖这一项。 |
+| `graphApi.baseUrl` | `"http://localhost:8002"` | 标准图谱查询、展开、邻居和令牌刷新。`?api=` 只覆盖这一项。 |
 
-第三方服务的地址、接口路径和认证分别配置在 `thirdPartyGraph` 的 `baseUrl`、`endpoints` 和 `auth` 下。兼容旧版顶层 `apiBaseUrl`、`apiEndpoints` 和 `auth`，新旧字段并存时优先使用对应的新字段。
+第三方服务的地址、接口路径和认证分别配置在 `graphApi` 的 `baseUrl`、`endpoints` 和 `auth` 下。兼容旧版 `thirdPartyGraph` 配置块和顶层 `apiBaseUrl`、`apiEndpoints` 和 `auth`，新旧字段并存时优先使用对应的新字段。
 
 两个地址独立生效。留空或省略某一项时，该类请求使用当前站点。可以填写含协议的完整地址或站点内路径前缀，例如 `/internal`。接口路径已包含 `/api`，通常无需在地址末尾再加一次。默认服务与页面由同一 Python 服务提供时，保留空字符串即可。
 
@@ -88,14 +88,14 @@
 
 > 设为 `0` 或不传则不限制。生产建议设置合理上限（如 200），防止画布性能问题。
 
-### 2.6 `thirdPartyGraph.auth` — Token 认证配置
+### 2.6 `graphApi.auth` — Token 认证配置
 
 | 字段 | 类型 | 默认值 | 说明 |
 |------|------|--------|------|
-| `thirdPartyGraph.auth.enabled` | boolean | `false` | 是否启用 Bearer Token 认证 |
-| `thirdPartyGraph.auth.tokenEndpoint` | string | `"/api/Auth/replaceToken"` | Token 刷新端点路径（POST），用于 token 即将过期时主动换新 |
-| `thirdPartyGraph.auth.tokenParam` | string | `"token"` | URL 参数名，外部跳转时通过该参数传入 JWT token |
-| `thirdPartyGraph.auth.refreshGraceSeconds` | int | `300` | Token 过期前多少秒开始主动刷新（设为 `0` 禁用主动刷新，仅保留 401 保底） |
+| `graphApi.auth.enabled` | boolean | `false` | 是否启用 Bearer Token 认证 |
+| `graphApi.auth.tokenEndpoint` | string | `"/api/Auth/replaceToken"` | Token 刷新端点路径（POST），用于 token 即将过期时主动换新 |
+| `graphApi.auth.tokenParam` | string | `"token"` | URL 参数名，外部跳转时通过该参数传入 JWT token |
+| `graphApi.auth.refreshGraceSeconds` | int | `300` | Token 过期前多少秒开始主动刷新（设为 `0` 禁用主动刷新，仅保留 401 保底） |
 
 **认证流程**：
 1. Token 可通过 URL 参数（如 `?token=xxx`）传入，前端会自动携带 `Authorization: Bearer <token>` 请求头

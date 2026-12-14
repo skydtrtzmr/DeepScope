@@ -10,7 +10,8 @@ ROOT = Path(__file__).resolve().parent
 # Keep the inputs needed to rebuild the installation ZIP, including in-app help.
 FILES = (
     "start.py", "package_source.py", "package_release.py", "config.example.json",
-    "知识库Python环境启动说明.md","知识库Docker部署文档.md", "backend/knowledge/requirements.txt",
+    "Readme.md", "知识库Python环境启动说明.md", "知识库Docker部署文档.md",
+    "backend/knowledge/requirements.txt",
     "deploy/docker/runtime.Dockerfile", "deploy/docker/runtime.Dockerfile.dockerignore",
     "frontend/index.html", "frontend/workbench.html", "frontend/graph-preview.html",
     "frontend/package.json", "frontend/package-lock.json", "frontend/vite.config.ts",
@@ -18,15 +19,15 @@ FILES = (
     "frontend/public/app-config.json", "frontend/public/favicon.svg",
     "frontend/public/doc/index.json", "frontend/public/doc/architecture.md",
     "frontend/public/doc/usage-guide.md", "frontend/src/lib/aggregation/demo.json",
-    "examples/third_party_graph/pyproject.toml", "examples/third_party_graph/uv.lock",
-    "examples/third_party_graph/demo/mock_graph.json",
+    "graph-demo/pyproject.toml", "graph-demo/uv.lock",
+    "graph-demo/demo/mock_graph.json",
 )
 TREES = {
     "backend/knowledge": {".py"},
     "backend/tests": {".py"},
     "frontend/src": {".ts", ".tsx", ".css"},
     "frontend/tests": {".mjs"},
-    "examples/third_party_graph": {".py", ".mjs"},
+    "graph-demo": {".py", ".mjs"},
 }
 SKIP = {"node_modules", "dist", "build", "coverage", "venv", "__pycache__", "release"}
 
@@ -75,7 +76,7 @@ def main():
                 archive.write(path, path.relative_to(ROOT).as_posix())
         with ZipFile(temp) as archive:
             for name in ("backend/knowledge/app.py", "frontend/src/main.tsx",
-                         "examples/third_party_graph/server.py"):
+                         "graph-demo/server.py"):
                 archive.getinfo(name)
             if broken := archive.testzip():
                 raise RuntimeError(f"Corrupt file: {broken}")
