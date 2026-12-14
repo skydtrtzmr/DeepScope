@@ -17,3 +17,6 @@ __pycache__/
 /deepscope-runtime-*.tar.sha256
 /FileAssets
 /release
+
+/.release-history/
+/examples/third_party_graph/.venv/

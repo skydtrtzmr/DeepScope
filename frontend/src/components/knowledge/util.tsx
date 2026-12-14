@@ -1,3 +1,4 @@
+import { defaultBase } from '@/lib/app-config';
 import { useCallback, useEffect, useSyncExternalStore, type AnchorHTMLAttributes } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 
@@ -50,7 +51,7 @@ export type DimensionValueResponse = ScopeGraphResponse & {
 export type DimensionPath = [field: string, value: string][];
 export type Location = { knowledge: string | null; folder: string | null; page: string | null; dimension: string | null; value: string | null; scope: string | null; path: DimensionPath; matchFirstAny: boolean; key: string; canGoBack: boolean; canGoForward: boolean };
 
-export const base = '/api/knowledge/domains';
+export const base = defaultBase + '/api/knowledge/domains';
 // Snapshot data only changes on rebuild, so revisits within one session are served from memory.
 export const fresh = 60_000;
 // Dimension config lives in config.db and takes effect on write (mtime invalidation), so only short-cache it.
@@ -301,17 +302,18 @@ export function attachmentUrl(href: string, prefix?: string | null) {
   const path = '/' + href.replace(/^(?:\.\.?\/)+/, '').replace(/^\//, '');
   const url = new URL(path, 'https://knowledge.local');
   if (!url.pathname.startsWith(prefix + '/')) return null;
-  return href.startsWith('/') ? href : url.pathname + url.search + url.hash;
+  return defaultBase + url.pathname + url.search + url.hash;
 }
 
 export function localAttachmentDownload(href: string, prefix: string | null | undefined, filename: string | boolean) {
   if (!prefix || !canParseUrl(href, window.location.href)) return;
   const file = attachmentUrl(href, prefix);
   const url = new URL(file ?? href, window.location.href);
-  if (url.origin !== window.location.origin || !url.pathname.startsWith(prefix + '/')) return;
+  const root = new URL(defaultBase + prefix + '/', window.location.href);
+  if (url.origin !== root.origin || !url.pathname.startsWith(root.pathname)) return;
   url.searchParams.set('download', 'true');
   if (typeof filename === 'string' && filename) url.searchParams.set('filename', filename);
-  return file ? url.pathname + url.search + url.hash : url.href;
+  return file && !defaultBase ? url.pathname + url.search + url.hash : url.href;
 }
 
 export function useKnowledgeLinks(domain: string, folder?: string | null) {
@@ -319,7 +321,7 @@ export function useKnowledgeLinks(domain: string, folder?: string | null) {
     queryKey: ['knowledge-attachments'],
     staleTime: Infinity,
     retry: false,
-    queryFn: ({ signal }) => read<{ url_path: string | null }>('/api/knowledge/attachments', signal),
+    queryFn: ({ signal }) => read<{ url_path: string | null }>(defaultBase + '/api/knowledge/attachments', signal),
   }).data?.url_path;
   const link = useCallback((href: string) => {
     const file = attachmentUrl(href, attachmentPrefix);

@@ -1,3 +1,4 @@
+import type { GraphSettings } from '@/lib/app-config';
 import { entityGraph, edgeKey, type Batch } from './graph-data';
 import { GraphMembers } from './graph-members';
 import { KnowledgeGraphDetail, KnowledgeGraphLegend } from './knowledge-graph-detail';
@@ -8,19 +9,11 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Crosshair, Network, X } from 'lucide-react';
 import { RelatedNodeList } from '../graph/associated-node--list';
 import { getRelatedNodes } from '@/lib/related-nodes';
-import type { DisplaySettings, GraphData } from '@/types/graph';
+import type { GraphData } from '@/types/graph';
 import { ExplorerCanvas } from '../graph/explorer-canvas';
 import { getNodeColor } from '@/lib/graph-color';
 import type { Projection, ViewNode } from '@/types/graph-view';
 import { address, navigate, subjectKey, neighborsQuery, pageQuery, Link, type NeighborNode } from './util';
-
-export type GraphSettings = {
-  highlight?: { depth: number; depthMax: number; directRelations: number; directRelationsMax: number };
-  explore?: { m: number; n: number; mMax: number; nMax: number };
-  display?: Partial<DisplaySettings>;
-  batchLoad?: { pageSize: number; pageSizeMax: number };
-  maxTotalNodes?: number;
-};
 
 export type LocalGraphHierarchy = 'compact' | 'full';
 

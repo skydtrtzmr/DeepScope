@@ -1,6 +1,6 @@
 # DeepScope 前端
 
-> 纯前端通用图谱可视化组件，基于 React + AntV G6 + Zustand + Tailwind CSS。
+> DeepScope 图谱与知识库共用同一套前端，基于 React + AntV G6 + Zustand + Tailwind CSS。
 
 前后端的安装、构建和部署见[根目录 README](../Readme.md)。前端图标使用 [Lucide](https://lucide.dev/icons/)。
 
@@ -11,73 +11,24 @@
 | 场景 | 路径 |
 |------|------|
 | 开发 | `public/app-config.json` |
-| 通用图谱生产环境 | `dist/app-config.json` |
-| 知识库生产环境 | `frontend_dir` 指向的目录下的 `app-config.json`，默认构建产物为 `dist-knowledge-base/app-config.json` |
+| 生产环境（所有入口） | `dist/app-config.json`，与 `index.html` 同目录 |
 
 `knowledgeTitle` 控制知识库业务域首页顶部的标题，默认值为 `DeepScope 知识库`。生产环境修改与 `index.html` 同目录的配置文件后，刷新页面即可生效。
 
-### 完整示例
+完整示例见 [app-config.json](./public/app-config.json)。以 `_` 开头的中文字段仅用于说明，可保留。前端访问地址由托管服务决定。使用自带服务时，在 [config.json](../config.example.json) 调整监听端口和默认首页。
 
-```json
-{
-  "knowledgeTitle": "DeepScope 知识库",
-  "apiBaseUrl": "http://localhost:8002",
-  "apiEndpoints": {
-    "domains": "/api/domains",
-    "initial": "/api/graph/initial",
-    "expand": "/api/graph/expand",
-    "neighbors": "/api/graph/neighbors",
-    "nodes": "/api/graph/nodes"
-  },
-  "auth": {
-    "enabled": true,
-    "tokenEndpoint": "/api/Auth/replaceToken",
-    "tokenParam": "token",
-    "refreshGraceSeconds": 300
-  },
-  "explore": {
-    "m": 5,
-    "n": 3,
-    "mMax": 20,
-    "nMax": 6
-  },
-  "highlight": {
-    "directRelations": 5,
-    "depth": 1,
-    "directRelationsMax": 20,
-    "depthMax": 3
-  },
-  "display": {
-    "showEdgeArrows": true,
-    "showEdgeLabels": false,
-    "trackSelectedNode": true,
-    "expandTrigger": "rightclick",
-    "showCategoryLabel": true
-  },
-  "batchLoad": {
-    "pageSize": 5,
-    "pageSizeMax": 10
-  },
-  "categoryColors": {
-    "usePalette": true,
-    "paletteThreshold": 20
-  },
-  "maxTotalNodes": 100
-}
-```
+### 2.1 服务地址
 
-### 2.1 `apiBaseUrl` — 后端地址
+| 字段 | 随包配置 | 请求范围 |
+|------|------|------|
+| `defaultApiBaseUrl` | `""` | 知识库、局部图谱、附件、工作台和实时聚合。目标服务需提供对应接口。 |
+| `thirdPartyGraph.baseUrl` | `"http://localhost:8002"` | 标准图谱查询、展开、邻居和令牌刷新。`?api=` 只覆盖这一项。 |
 
-| 字段 | 类型 | 默认值 | 说明 |
-|------|------|--------|------|
-| `apiBaseUrl` | string | `""` | 后端 API 根地址，含协议和端口 |
+第三方服务的地址、接口路径和认证分别配置在 `thirdPartyGraph` 的 `baseUrl`、`endpoints` 和 `auth` 下。兼容旧版顶层 `apiBaseUrl`、`apiEndpoints` 和 `auth`，新旧字段并存时优先使用对应的新字段。
 
-| 值 | 行为 |
-|----|------|
-| `""`（空） | 使用相对路径。开发时经 Vite proxy 转发；生产时要求前后端同域 |
-| `"http://192.168.1.7:8002"` | 所有 API 请求直连该地址（需后端支持 CORS） |
+两个地址独立生效。留空或省略某一项时，该类请求使用当前站点。可以填写含协议的完整地址或站点内路径前缀，例如 `/internal`。接口路径已包含 `/api`，通常无需在地址末尾再加一次。默认服务与页面由同一 Python 服务提供时，保留空字符串即可。
 
-> 应用初始化时最先加载该字段，后续所有 API 请求均使用此地址。
+远程部署时，`localhost` 指访问者的电脑。跨域访问需要对应后端允许前端来源，或使用同源反向代理。修改部署目录中的配置后刷新页面，重新构建前请同步修改 `public/app-config.json`。
 
 ### 2.2 `explore` — 多层展开设置
 
@@ -137,14 +88,14 @@
 
 > 设为 `0` 或不传则不限制。生产建议设置合理上限（如 200），防止画布性能问题。
 
-### 2.6 `auth` — Token 认证配置
+### 2.6 `thirdPartyGraph.auth` — Token 认证配置
 
 | 字段 | 类型 | 默认值 | 说明 |
 |------|------|--------|------|
-| `auth.enabled` | boolean | `false` | 是否启用 Bearer Token 认证 |
-| `auth.tokenEndpoint` | string | `"/api/Auth/replaceToken"` | Token 刷新端点路径（POST），用于 token 即将过期时主动换新 |
-| `auth.tokenParam` | string | `"token"` | URL 参数名，外部跳转时通过该参数传入 JWT token |
-| `auth.refreshGraceSeconds` | int | `300` | Token 过期前多少秒开始主动刷新（设为 `0` 禁用主动刷新，仅保留 401 保底） |
+| `thirdPartyGraph.auth.enabled` | boolean | `false` | 是否启用 Bearer Token 认证 |
+| `thirdPartyGraph.auth.tokenEndpoint` | string | `"/api/Auth/replaceToken"` | Token 刷新端点路径（POST），用于 token 即将过期时主动换新 |
+| `thirdPartyGraph.auth.tokenParam` | string | `"token"` | URL 参数名，外部跳转时通过该参数传入 JWT token |
+| `thirdPartyGraph.auth.refreshGraceSeconds` | int | `300` | Token 过期前多少秒开始主动刷新（设为 `0` 禁用主动刷新，仅保留 401 保底） |
 
 **认证流程**：
 1. Token 可通过 URL 参数（如 `?token=xxx`）传入，前端会自动携带 `Authorization: Bearer <token>` 请求头

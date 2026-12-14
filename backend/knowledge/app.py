@@ -1,8 +1,8 @@
 """Standalone Markdown knowledge service."""
 from contextlib import asynccontextmanager
 
-from fastapi import Body, FastAPI, HTTPException
-from fastapi.responses import RedirectResponse
+from fastapi import Body, FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import api, builds, config_workbench, configuration, folders
@@ -98,10 +98,16 @@ def reset_folder(domain: str, folder: str):
 
 
 @app.get("/", include_in_schema=False)
-def knowledge_home():
-    return RedirectResponse("/deepscope/index.html?knowledge=")
+def knowledge_home(request: Request):
+    # Keep legacy /?node=... links and their query strings on the original URL.
+    if request.query_params and (frontend / "index.html").is_file():
+        return FileResponse(frontend / "index.html")
+    return RedirectResponse(settings.frontend_home_path)
 
 
 frontend = settings.frontend_dir
 if frontend.is_dir():
-    app.mount("/deepscope", StaticFiles(directory=frontend, html=True), name="deepscope")
+    static = StaticFiles(directory=frontend, html=True)
+    app.mount("/deepscope", static, name="deepscope")
+    # Register last so the API and the knowledge homepage take precedence.
+    app.mount("/", static, name="graph")

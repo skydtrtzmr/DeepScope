@@ -1,20 +1,11 @@
+import { graphBase } from './app-config';
 import axios from 'axios';
 import type { GraphData, GraphNode, GraphEdge } from '@/types/graph';
 
 export const api = axios.create({
+  baseURL: graphBase,
   timeout: 10000,
 });
-
-// ========== Base URL ==========
-
-let _baseURL = '';
-
-/** 设置后端 API 的 base URL（可从 app-config.json 中配置 apiBaseUrl 字段） */
-export function setApiBaseUrl(url: string) {
-  _baseURL = url;
-}
-
-// ========== Token 认证 ==========
 
 let _token = '';
 let _tokenEnabled = false;
@@ -96,7 +87,7 @@ export async function refreshToken(): Promise<string | null> {
   if (!_token || !_tokenEnabled) return null;
   try {
     // 直接使用 raw axios（不走 api 的拦截器，避免循环死锁）
-    const url = (_baseURL || '') + _tokenEndpoint;
+    const url = graphBase + _tokenEndpoint;
     const { data } = await axios.post(url, null, {
       headers: { Authorization: `Bearer ${_token}` },
     });
@@ -118,9 +109,6 @@ export async function refreshToken(): Promise<string | null> {
 // ========== 请求拦截器（主动刷新：过期前预先换 token） ==========
 
 api.interceptors.request.use(async (config) => {
-  if (_baseURL) {
-    config.baseURL = _baseURL;
-  }
   if (_token && _tokenEnabled) {
     // token 即将过期 → 主动刷新，确保请求始终带上有效 token
     if (_shouldRefresh()) {

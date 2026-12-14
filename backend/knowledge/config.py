@@ -23,6 +23,7 @@ class Settings:
     host: str
     port: int
     attachments: AttachmentSettings | None
+    frontend_home_path: str = "/deepscope/index.html?knowledge="
 
 
 def load_settings():
@@ -34,9 +35,12 @@ def load_settings():
     host, separator, port = settings.get("listen_addr", "127.0.0.1:28087").rpartition(":")
     if not separator or not host or not port.isdecimal() or not 1 <= int(port) <= 65535:
         raise ValueError("listen_addr must use host:port format")
-    frontend_dir = settings.get("frontend_dir", str(PROJECT / "frontend" / "dist-workbench"))
+    frontend_dir = settings.get("frontend_dir", str(PROJECT / "frontend" / "dist"))
     if not isinstance(frontend_dir, str) or not frontend_dir.strip():
         raise ValueError("frontend_dir must be a non-empty directory path")
+    home = settings.get("frontend_home_path", Settings.frontend_home_path)
+    if not isinstance(home, str) or home.partition("?")[0] not in {"/index.html", "/deepscope/", "/deepscope/index.html"}:
+        raise ValueError("frontend_home_path must point to the local index.html, optionally with query parameters")
     attachments = settings.get("attachments")
     if attachments is not None:
         if not isinstance(attachments, dict):
@@ -56,4 +60,5 @@ def load_settings():
         host=host.strip("[]"),
         port=int(port),
         attachments=attachments,
+        frontend_home_path=home,
     )

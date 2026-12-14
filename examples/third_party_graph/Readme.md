@@ -1,18 +1,16 @@
-# DeepScope 后端
+# 第三方图谱接口示例
 
-前后端的安装、启动和部署见[根目录 README](../Readme.md)。
+这是旧 DeepScope 测试后端，模拟外部图谱服务器。只用于联调，包含测试令牌和模拟接口。主服务和安装包均不依赖它。
 
-| 位置 | 用途 |
-|---|---|
-| [knowledge/](./knowledge/) | 独立 Markdown 知识库服务，管理生效配置并查询已发布的 SQLite 快照 |
-| server.py | 原版通用图谱的参考后端，读取演示图谱 SQLite，并提供节点查询和展开接口。聚合接口使用演示数据 |
-| demo/ | 通用图谱服务加载的聚合示例路由和默认首屏节点配置 |
-| tools/ | 演示数据生成与维护脚本，从 backend 目录按需执行 |
-| tests/ | 自动化测试、manual/ 下的联机自测和 bruno/ 下的接口集合 |
+从 DeepScope 根目录执行 `uv run --directory examples/third_party_graph --locked python server.py --port 8002`，按 Ctrl+C 关闭。使用 Python 3.14，首次运行需联网安装依赖。默认仅监听本机。
+
+主服务端口在 `config.json` 的 `listen_addr` 中设置。示例端口对应 `frontend/dist/app-config.json` 的 `thirdPartyGraph.baseUrl`。打开 http://localhost:9766/?example=original 或 http://localhost:9766/?node=项目/proj-00093&m=3&n=2 。换端口时可用 `?example=original&api=http://127.0.0.1:9000` 临时指定。
+
+本机已从旧项目复制 demo-core.db 和 demo-region.db 的 SQLite 快照。数据库由 Git 忽略。新检出没有数据库时，可按下节生成 demo-defect，访问 `/?example=original&domain=demo-defect`。以下命令在本示例目录执行。
 
 ## 测试业务域 `demo-defect`（缺陷处置中的关联知识应用）
 
-数据由一个零依赖的 Node 脚本生成，产物为 `backend/demo-defect.db`（`server.py` 扫描 `*.db`，文件名即域名，服务端无需改动）：
+数据由一个零依赖的 Node 脚本生成，产物为 `demo-defect.db`（`server.py` 扫描 `*.db`，文件名即域名，服务端无需改动）：
 
 ```bash
 node tools/gen_demo_defect.mjs                 # 默认 small（103 节点 / 206 边，固定种子，可重复生成）
@@ -28,12 +26,12 @@ node tools/gen_demo_defect.mjs --seed 123      # 换随机种子
 前端访问：
 
 ```
-http://localhost:4173/?domain=demo-defect&node=缺陷单/defect-0001&m=5&n=2
+http://localhost:9766/?domain=demo-defect&node=缺陷单/defect-0001&m=5&n=2
 ```
 
 ### 把某个域设为默认域
 
-前端当前不在请求中携带 `domain`（走后端默认域），可用环境变量 `DEEPSCOPE_DEFAULT_DOMAIN` 指定默认域，
+前端 URL 省略 `domain` 时走后端默认域，可用环境变量 `DEEPSCOPE_DEFAULT_DOMAIN` 指定默认域，
 不设置时回退为排序后的第一个域（`demo-core`）：
 
 ```powershell
@@ -42,7 +40,7 @@ uv run python server.py 8002
 ```
 
 启动日志会打印 `默认域: demo-defect`；若指定的域不存在会告警并回退。
-此时前端直接访问 `http://localhost:5173/` 即可浏览该域，右键节点（`display.expandTrigger` 默认 `rightclick`）展开关联。
+此时前端直接访问 `http://localhost:9766/?example=original` 即可浏览该域，右键节点（`display.expandTrigger` 默认 `rightclick`）展开关联。
 
 ## 知识图谱聚合接口 v1（Mock）
 
@@ -68,22 +66,4 @@ uv run python server.py 8002
 | `expand` `offset=999` | 首次 500（模拟失败重试不跳页），重试返回空页 200 |
 | 日期范围选无数据年份（如 2025） | groups=[] 空态 |
 
-自测：`uv run python tests/manual/check_aggregate_api.py`（20 项断言，覆盖协议验收用例 1-7 与错误场景）。
-
-### 端口约定
-
-mock 使用默认端口 **8002**。**不要使用 28085/28086/28091**（真实工作台后端协议基址 28085 及相邻占用端口）。启动命令和前端代理规则见[原版通用图谱安装与部署](../Readme.md#原版通用图谱安装与部署)。
-
-### 切换到真实后端（28085）的前提清单
-
-真实后端就绪后，前端将 `app-config.json` 的 `apiBaseUrl` 指向 `http://127.0.0.1:28085`（或 URL `?api=` 覆盖）。**仅改地址即可切换的前提**：
-
-1. 五个接口路径、参数、响应结构与本 mock 一致（协议 v1）；
-2. 真实后端提供相同语义的 `views` / `instances`；
-3. 图谱上的真实节点 ID 能映射到 `root.relation` / `root.key`（如 `kb_dim_employee::E001` ↔ relation=employee_id, key=E001）；
-4. 返回的成员节点/边符合前端 GraphNode/GraphEdge 规范；
-5. 认证、跨域与错误响应（422/404/410 的 `detail`）处理兼容。
-
-注意：mock 在 `/api/graph/initial` 中追加的员工/项目/任务演示节点属于 mock 演示场景，真实后端不必然存在这些数据——前端聚合面板全部由 views/instances 接口驱动，不写死任何主体/字段。
-
-
+自测：`uv run python manual/check_aggregate_api.py`（20 项断言，覆盖协议验收用例 1-7 与错误场景）。

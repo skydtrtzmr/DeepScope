@@ -67,7 +67,7 @@ sha256sum deepscope-runtime-py312-v1.tar
 ```sh
 cd frontend
 npm ci
-npx vite build --config vite.workbench.config.ts
+npm run build
 cd ..
 ```
 
@@ -77,7 +77,7 @@ cd ..
 | --- | --- |
 | `deepscope-runtime-py312-v1.tar` | 已安装 Python 和全部运行依赖的镜像 |
 | `backend/knowledge/` 整个目录 | 后端 Python 服务 |
-| `frontend/dist-knowledge-base/` 整个目录 | 前端构建产物 |
+| `frontend/dist/` 整个目录 | 前端构建产物 |
 | `config.json` | 配置文件 |
 | `data/` | （可选）迁移原有 SQLite 数据库|
 | `input/` | （可选）迁移原有 Markdown 文件|
@@ -118,7 +118,7 @@ sudo docker image inspect deepscope-runtime:py312-v1 --format '{{.Os}}/{{.Archit
   "listen_addr": "0.0.0.0:9766",
   "input_dir": "./input/",
   "data_dir": "./data/",
-  "frontend_dir": "./frontend/dist-knowledge-base/",
+  "frontend_dir": "./frontend/dist/",
   "attachments": {
     "directory": "./attachments/",
     "url_path": "FileAssets"
@@ -142,7 +142,7 @@ mkdir -p data input attachments
 ```sh
 test -f config.json
 test -f backend/knowledge/__main__.py
-test -f frontend/dist-knowledge-base/index.html
+test -f frontend/dist/index.html
 ```
 
 三个 `test` 检查均应成功后再创建容器。
@@ -159,7 +159,7 @@ sudo docker create \
   --log-opt max-file=5 \
   -p 9766:9766 \
   --mount type=bind,src=/opt/DeepScope/backend/knowledge,dst=/app/backend/knowledge,readonly \
-  --mount type=bind,src=/opt/DeepScope/frontend/dist-knowledge-base,dst=/app/frontend/dist-knowledge-base,readonly \
+  --mount type=bind,src=/opt/DeepScope/frontend/dist,dst=/app/frontend/dist,readonly \
   --mount type=bind,src=/opt/DeepScope/config.json,dst=/app/config.json,readonly \
   --mount type=bind,src=/opt/DeepScope/data,dst=/app/data \
   --mount type=bind,src=/opt/DeepScope/input,dst=/app/input,readonly \

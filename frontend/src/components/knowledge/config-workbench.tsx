@@ -1,7 +1,8 @@
+import { defaultBase } from '@/lib/app-config';
 import { useQuery } from '@tanstack/react-query';
 import { configAddress, read } from './util';
 
-const subjectUrl = '/api/knowledge/config/subjects';
+const subjectUrl = defaultBase + '/api/knowledge/config/subjects';
 const sections = [
   { id: 'aggregation', title: '聚合字段' },
   { id: 'properties', title: '属性展示字段' },

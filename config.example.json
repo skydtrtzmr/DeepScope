@@ -1,8 +1,15 @@
 {
+  "_前端访问": "自带 Python 服务同时托管网页和知识库 API。默认配置下，本机打开 http://localhost:9766/，远程用服务器域名或 IP。端口跟随下方 listen_addr，Docker 对外访问看宿主机映射端口。",
+  "_监听地址": "通常不用改。0.0.0.0 表示监听所有网卡。更换端口只需改冒号后的数字并重启服务。",
   "listen_addr": "0.0.0.0:9766",
+  "_默认首页": "访问 / 时打开下方站内路径。默认进入知识库，改为 /deepscope/index.html?example=original 可进入独立图谱。带 ?node= 等参数的旧链接仍直接打开。",
+  "frontend_home_path": "/deepscope/index.html?knowledge=",
+  "_前端目录": "仅当移动网页文件时修改。接口地址在此目录的 app-config.json 内配置。",
+  "frontend_dir": "./frontend/dist/",
+
+  "_数据目录": "部署时核对原稿、数据库和附件目录。相对路径从本配置文件所在目录算起。",
   "input_dir": "./input/",
   "data_dir": "./data/",
-  "frontend_dir": "./frontend/dist-knowledge-base/",
   "attachments": {
     "directory": "./FileAssets/",
     "url_path": "FileAssets"

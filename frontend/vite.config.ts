@@ -3,6 +3,11 @@ import react from '@vitejs/plugin-react'
 import { fileURLToPath, URL } from 'url'
 
 export default defineConfig({
+  // The same bundle is served at / and /deepscope/.
+  base: './',
+  build: {
+    rollupOptions: { input: ['index.html', 'workbench.html', 'graph-preview.html'] },
+  },
   plugins: [react()],
   resolve: {
     alias: {

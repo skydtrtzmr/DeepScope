@@ -1,8 +1,27 @@
 # DeepScope
 
-Markdown 知识库读取原稿、发布 SQLite 快照，并提供页面、搜索和图谱查询。原版通用图谱也可单独运行，使用自己的演示后端或已有图谱 API。
+**使用安装包**　解压后按 [启动说明](./启动说明.md) 创建虚拟环境、安装依赖并用该环境启动，访问 http://localhost:9766/ ，按 Ctrl+C 停止。
 
-麒麟服务器使用 Docker 运行环境镜像部署时，按 [Docker 部署文档](./Docker部署.md)操作，包含镜像构建、离线交付、文件挂载及 systemd 服务配置。
+**从源码发布**　使用 Python 3.12 和 Node.js 22.12+，首次执行 `npm --prefix frontend ci`，再运行 `python package_release.py`。每次只生成 `release/DeepScope.zip`，配置来自 `config.example.json` 和 `frontend/public/app-config.json`。若已构建可加 `--skip-build`。
+
+**源码交付**　运行 `python package_source.py` 生成 `release/DeepScope-source.zip`。无需构建，包含源码、测试、示例代码和重新发布所需的文件，不含依赖目录、构建产物、实际数据及本机 `config.json`。解压后按上面的源码发布命令生成安装包。
+
+**第三方接口示例**　[examples/third_party_graph](./examples/third_party_graph/Readme.md) 提供独立测试数据源，默认端口 8002，仅供开发联调，不随安装包交付。
+
+图谱、知识库、工作台和局部预览共用 `frontend/dist/`。在 frontend 目录安装依赖后执行一次 `npm run build`。同一份产物可以放在站点根目录，也可以挂到 `/deepscope/`。
+
+| 场景 | 入口示例 | 数据来源 |
+|---|---|---|
+| 原有站点 | `/?node=123&m=3&n=2` | `app-config.json` 中的 `thirdPartyGraph.baseUrl`，可用 `?api=` 覆盖 |
+| Python 知识库服务 | `/` 或 `/deepscope/index.html?knowledge=` | 默认服务的知识库 API |
+| 在知识库服务打开图谱 | `/deepscope/index.html?node=123` 或 `/?node=123` | 同一套标准图谱接口 |
+| 工作台嵌入 | `/deepscope/workbench.html?domain=domain1` | 默认服务的工作台接口 |
+
+知识库服务可同时托管图谱和知识库页面，无需 Nginx。前端配置 `dist/app-config.json` 中，`defaultApiBaseUrl` 指定知识库和工作台服务，留空使用当前站点。独立图谱使用 `thirdPartyGraph.baseUrl`。标准图谱后端默认仍为 `http://localhost:8002`，远程用户访问时请将其改成浏览器可达的地址并允许跨域。旧链接可继续使用原站点的域名、端口与路径。
+
+升级时保留已有配置和数据，将 `config.json` 中的 `frontend_dir` 改为 `./frontend/dist/`，迁移已有的 `app-config.json` 自定义项。已有 Docker 容器可将新 dist 内容复制到原绑定的静态目录并保持原配置，或按部署文档更新挂载并重建容器。
+
+麒麟服务器使用 Docker 运行环境镜像部署时，按 [Docker 部署文档](./知识库Docker部署文档.md)操作，包含镜像构建、离线交付、文件挂载及 systemd 服务配置。
 
 - [服务器环境前提](#服务器环境前提)
 - [知识库部署文件清单](#知识库部署文件清单)
@@ -11,7 +30,6 @@ Markdown 知识库读取原稿、发布 SQLite 快照，并提供页面、搜索
 - [安装后启动知识库](#安装后启动知识库)
 - [Linux systemd 服务部署](#linux-systemd-服务部署)
 - [知识库配置、发布和迁移](#知识库配置发布和迁移)
-- [原版通用图谱安装与部署](#原版通用图谱安装与部署)
 - [接口设计](#接口设计) · [测试指南](#测试指南)
 
 ## 服务器环境前提
@@ -44,9 +62,10 @@ python3 --version
 
 | 复制的文件或目录 | 联网服务器 | 离线服务器 | 说明 |
 | --- | --- | --- | --- |
+| `start.py` | 必需 | 必需 | 根目录启动入口 |
 | `backend/knowledge/` 整个目录 | 必需 | 必需 | 包含所有 Python 模块及 `requirements.txt` |
 | `config.json` | 必需 | 必需 | 放在部署根目录，检查监听地址及各目录路径 |
-| `frontend/dist-knowledge-base/` 整个目录 | 必需 | 必需 | 先在准备机按下节构建。含 HTML、assets 和运行时配置，实际位置与 `frontend_dir` 一致 |
+| `frontend/dist/` 整个目录 | 必需 | 必需 | 先在准备机按下节构建。含 HTML、assets 和运行时配置，实际位置与 `frontend_dir` 一致 |
 | `data/` 整个目录 | 迁移已有知识库时复制 | 迁移已有知识库时复制 | 同时包含 `knowledge.db` 和 `snapshots/`。全新部署会初始化数据目录 |
 | `input/` | 需要在服务器从 Markdown 构建时复制 | 需要在服务器从 Markdown 构建时复制 | 保留业务域子目录 |
 | `attachments/` | 使用本地附件时复制 | 使用本地附件时复制 | 实际位置按 `attachments.directory` 配置 |
@@ -56,11 +75,39 @@ python3 --version
 
 ```text
 DeepScope/
+├── start.py
 ├── config.json
 ├── backend/
 │   └── knowledge/
 ├── frontend/
-│   └── dist-knowledge-base/
+│   └── dist/
+├── data/                         # 已有知识库
+├── input/                        # 按需
+├── attachments/                  # 按需
+└── offline/
+    └── wheels/                   # 离线安装时携带
+```
+
+联网部署时，在准备机构建前端、按表复制文件，然后在服务器的 `DeepScope/` 根目录执行[后端安装命令](#markdown-知识库联网安装与启动)，完成后按[启动步骤](#安装后启动知识库)运行。服务器直接提供已构建的前端。若选择在服务器构建前端，则先复制 `frontend/` 的源码、`public/`、HTML、`package.json`、`package-lock.json` 和构建配置，并在服务器准备 Node.js 后执行前端构建步骤。
+
+
+离线部署时，先在联网准备机生成前端和离线材料，按表复制文件，再执行[离线安装](#在离线服务器安装)和[启动步骤](#安装后启动知识库)。虚拟环境在目标服务器上重新创建。
+
+迁移已有知识库时复制 | 迁移已有知识库时复制 | 同时包含 `knowledge.db` 和 `snapshots/`。全新部署会初始化数据目录 |
+| `input/` | 需要在服务器从 Markdown 构建时复制 | 需要在服务器从 Markdown 构建时复制 | 保留业务域子目录 |
+| `attachments/` | 使用本地附件时复制 | 使用本地附件时复制 | 实际位置按 `attachments.directory` 配置 |
+| `offline/wheels/` | 由服务器联网安装依赖 | 必需 | 按服务器平台及所选 Python 版本准备 |
+
+例如，使用已有知识库且服务器已有 Python 的部署目录为：
+
+```text
+DeepScope/
+├── start.py
+├── config.json
+├── backend/
+│   └── knowledge/
+├── frontend/
+│   └── dist/
 ├── data/                         # 已有知识库
 ├── input/                        # 按需
 ├── attachments/                  # 按需
@@ -82,18 +129,18 @@ DeepScope/
 
 ## Markdown 知识库联网安装与启动
 
-构建前端需要 Node.js 22.12+。知识库的安装命令可以使用本机的 CPython，例如 3.12 或 3.14。原版图谱演示后端在 `backend/pyproject.toml` 中声明需要 Python 3.14 或更高版本。以下步骤从仓库根目录开始。
+构建前端需要 Node.js 22.12+。知识库的安装命令可以使用本机的 CPython，例如 3.12 或 3.14。以下步骤从仓库根目录开始。
 
 **构建前端**
 
 ```sh
 cd frontend
 npm ci
-npx vite build --config vite.workbench.config.ts
+npm run build
 cd ..
 ```
 
-产物位于 `frontend/dist-knowledge-base/`。知识库后端会按根目录 [config.json](./config.json) 的 `frontend_dir` 将该目录挂载到 `/deepscope/`。
+产物位于 `frontend/dist/`。知识库后端会按根目录 [config.json](./config.json) 的 `frontend_dir` 将该目录挂载到 `/deepscope/`。
 
 **用 uv 安装后端（Windows PowerShell / Linux）**
 
@@ -130,7 +177,7 @@ python3 -m venv .venv-knowledge
 
 ### 在联网机器准备
 
-1. 按[前端构建步骤](#markdown-知识库联网安装与启动)生成 `frontend/dist-knowledge-base/`。前端可以在 Windows 上构建。
+1. 按[前端构建步骤](#markdown-知识库联网安装与启动)生成 `frontend/dist/`。前端可以在 Windows 上构建。
 2. 在 Windows PowerShell 或 Linux 上指定目标平台下载 wheels。从仓库根目录运行下面这条命令，下载 Linux x86_64 / CPython 3.12 的包：
 
    ```sh
@@ -318,10 +365,6 @@ sudo systemctl stop deepscope.service
 
 先执行 `sudo systemctl stop deepscope.service`，更新后端和前端文件，保留已有配置及数据。依赖变化时，按联网或离线安装步骤更新同一个虚拟环境。完成后执行 `sudo systemctl start deepscope.service`，再次检查状态和接口。修改了 service 文件时，先执行 `sudo systemctl daemon-reload` 再启动。
 
-如需把原版图谱演示后端也注册为独立服务，使用 `/etc/systemd/system/deepscope-graph.service`，沿用上面的配置，将 `Description` 改为图谱服务说明，`ExecStart` 改为 `/opt/DeepScope/backend/.venv/bin/python /opt/DeepScope/backend/server.py --port 8002`。`WorkingDirectory` 仍为 `/opt/DeepScope/backend`，环境须提前安装演示后端依赖。对应管理命令中的服务名也改为 `deepscope-graph.service`。
-
-systemd 配置项说明见 [systemd.service](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html) 和 [systemd.exec](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html)。
-
 ## 知识库配置、发布和迁移
 
 ### 服务配置
@@ -331,7 +374,8 @@ systemd 配置项说明见 [systemd.service](https://www.freedesktop.org/softwar
 | `listen_addr` | HTTP 监听地址，仓库当前配置为 `0.0.0.0:9766`。 |
 | `input_dir` | Markdown 根目录，按业务域分子目录，例如 `input/wte-train/`。 |
 | `data_dir` | 存放主库 `knowledge.db`、正式快照 `snapshots/<业务域>.sqlite` 和构建日志 `build-logs/`。 |
-| `frontend_dir` | 前端构建产物目录，当前配置为 `frontend/dist-knowledge-base/`。省略时后端回退到 `frontend/dist-workbench/`。 |
+| `frontend_home_path` | 仅控制自带服务访问 `/` 时的首页。默认 `/deepscope/index.html?knowledge=`，也可用 `/deepscope/index.html?example=original`。旧链接的查询参数优先。 |
+| `frontend_dir` | 前端构建产物目录，默认为 `frontend/dist/`。 |
 | `attachments` | 附件目录和 URL 前缀，当前配置将 `FileAssets/` 映射到 `/FileAssets/`。省略该项可关闭附件服务。 |
 
 相对路径以配置文件所在目录为准。`DEEPSCOPE_CONFIG` 可指定配置文件，`DEEPSCOPE_INPUT_DIR` 和 `DEEPSCOPE_DATA_DIR` 可覆盖对应目录。业务域标题、聚合、属性展示与排序通过 API 写入主 SQLite。
@@ -391,79 +435,9 @@ curl --fail-with-body -X PUT -H "Content-Type: application/octet-stream" --data-
 uv run --offline --no-project --directory backend --python ../.venv-knowledge python -m knowledge.builder ../input/wte-train ../exports/deepscope-export
 ```
 
-## 原版通用图谱安装与部署
-
-### 通用图谱部署文件清单
-
-前端对接已有图谱 API 时，将 `frontend/dist/` 整个目录复制到静态服务器，并修改其中的 `app-config.json`。联网和离线服务器使用相同的前端文件。
-
-如果同时部署本仓库的演示后端，按以下清单保留相对路径复制：
-
-| 复制的文件或目录 | 联网服务器 | 离线服务器 |
-| --- | --- | --- |
-| `frontend/dist/` | 必需，先在准备机构建 | 必需，先在准备机构建 |
-| `backend/server.py`、`backend/demo/` 整个目录 | 演示后端必需 | 演示后端必需 |
-| `backend/pyproject.toml`、`backend/uv.lock` | 演示后端安装依赖时使用 | 作为演示后端的依赖版本依据 |
-| `backend/*.db` 中要展示的业务域数据库 | 演示后端按需复制，每个数据库文件名对应一个域 | 相同 |
-| 演示后端的离线依赖包 | 由服务器联网安装依赖 | 提前准备并携带，版本按 `backend/uv.lock` 导出，wheels 匹配服务器平台和 Python 3.14 |
-
-演示后端的依赖包括 PyJWT。知识库的 `backend/knowledge/requirements.txt` 及其 wheels 适用于知识库服务，演示后端按自己的锁文件准备。安装完成后使用本节的启动命令。Nginx 部署时按[nginx示例](./nginx示例)设置前端目录及 API 代理。
-
-### 本地开发和预览
-
-从仓库根目录执行。演示后端使用 `backend/pyproject.toml` 和 `backend/uv.lock`，需要 Python 3.14 或更高版本，默认监听 `8002`。
-
-**用 uv（Windows PowerShell / Linux）**
-
-```sh
-uv run --directory backend --locked python server.py --port 8002
-```
-
-**直接用 Python**
-
-以下命令使用已装好演示后端依赖的 `backend/.venv/`，也可将解释器路径换成实际环境的路径。
-
-Windows PowerShell：
-
-```powershell
-cd backend
-.\.venv\Scripts\python.exe server.py --port 8002
-```
-
-Linux：
-
-```sh
-cd backend
-./.venv/bin/python server.py --port 8002
-```
-
-**启动前端开发服务（Windows PowerShell / Linux）**
-
-另开终端，在仓库根目录执行。已经安装过前端依赖时，可直接运行第二条命令。
-
-```sh
-npm --prefix frontend ci
-npm --prefix frontend run dev
-```
-
-开发页默认在 [localhost:5173](http://localhost:5173/)。前端通常通过 `app-config.json` 访问后端。使用相对 API 地址时，开发模式下 Vite 按 [vite.config.ts](./frontend/vite.config.ts) 的规则代理，普通图谱 API 默认走 `8002`，部分工作台接口走 `28085`。
-
-### 构建和部署
-
-在联网机器安装前端依赖后构建。如需本地预览，再运行第二条命令。
-
-```sh
-npm --prefix frontend run build
-npm --prefix frontend run preview
-```
-
-将 `frontend/dist/` 整个复制到服务器，用 Nginx 等静态服务托管。示例见 [nginx示例](./nginx示例)。服务器可以离线托管这份产物，无需 Node.js。部署时直接编辑 `dist/app-config.json`，源码对应 `frontend/public/app-config.json`。将 `apiBaseUrl` 设为空字符串以通过同域 `/api/` 反向代理，或设为浏览器可访问的后端地址并配置 CORS。更多字段见 [通用图谱前端配置](./frontend/Readme.md)。
-
-如果图谱和知识库部署在同一服务，也可用 `/deepscope/index.html?domain=demo-region&node=人员/person-00022&expand=0` 访问原版图谱，图谱请求仍按前端配置发送。
-
 ## 接口设计
 
-原版通用图谱的基础接口如下，详细参数和模型定义见 [API 文档](./API文档.md)。
+第三方图谱的基础接口如下，详细参数和模型定义见 [API 文档](./API文档.md)。
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
@@ -473,7 +447,7 @@ npm --prefix frontend run preview
 | POST | `/api/graph/neighbors` | 分页加载直接邻居（后端排除 excludeIds） |
 | GET | `/api/graph/nodes` | 按 ID 查询节点（URL 首屏定位用） |
 
-### 节点探索 API（双版本）
+### 节点探索 API
 
 202605 旧版本中只有一个节点探索接口，同时包含深度、广度指定和分批加载功能。
 202606 经考虑，旧版本存在多级深度下的设计逻辑问题，将该接口拆分为两个独立版本：
@@ -489,53 +463,53 @@ npm --prefix frontend run preview
 
 ### URL 首屏节点参数测试
 
-假设前端运行在 `http://localhost:4173`，后端已启动并包含 `demo-region` domain：
+假设前端运行在 `http://localhost:9766`，后端已启动并包含 `demo-region` domain：
 
 1. **自动展开邻居（默认）**
    ```
-   http://localhost:4173/?domain=demo-region&node=人员/person-00022
+   http://localhost:9766/?domain=demo-region&node=人员/person-00022
    ```
    - 预期：首屏只显示 `person-00022` 一个节点，然后高亮选中并自动展开邻居子图（展开参数走 UI 默认配置）。
 
 2. **指定展开广度/深度（独立于 UI）**
    ```
-   http://localhost:4173/?domain=demo-region&node=人员/person-00022&m=5&n=2
+   http://localhost:9766/?domain=demo-region&node=人员/person-00022&m=5&n=2
    ```
    - 预期：高亮选中后自动展开子图，m=5（每层 5 个邻居）、n=2（深度 2 层）。UI 滑块配置不受影响。
 
 3. **仅指定广度**
    ```
-   http://localhost:4173/?domain=demo-region&node=人员/person-00022&m=3
+   http://localhost:9766/?domain=demo-region&node=人员/person-00022&m=3
    ```
    - 预期：m=3（每层 3 个邻居），n 走 exploreConfig 默认值（通常 n=1）。
 
 4. **仅渲染中心节点，不自动展开**
    ```
-   http://localhost:4173/?domain=demo-region&node=人员/person-00022&expand=0
+   http://localhost:9766/?domain=demo-region&node=人员/person-00022&expand=0
    ```
    - 预期：首屏只显示 `person-00022`，节点被选中，但不调用 `expandNode`，画布保持单节点状态。
 
 5. **不指定 domain（使用默认）**
    ```
-   http://localhost:4173/?node=人员/person-00022
+   http://localhost:9766/?node=人员/person-00022
    ```
    - 预期：使用首个可用 domain 查询节点。
 
 6. **指定多个节点（逗号分隔）**
    ```
-   http://localhost:4173/?domain=demo-region&node=项目/proj-00093,项目/proj-00171,项目/proj-00172
+   http://localhost:9766/?domain=demo-region&node=项目/proj-00093,项目/proj-00171,项目/proj-00172
    ```
    - 预期：首屏同时显示三个项目节点，可分别点击展开各自的邻居。
 
 7. **节点 ID 不存在**
    ```
-   http://localhost:4173/?node=不存在的节点
+   http://localhost:9766/?node=不存在的节点
    ```
    - 预期：`/api/graph/nodes` 返回空数组，画布无节点，显示空白或 loading 状态。
 
 8. **通过 filter 参数传递筛选条件**
    ```
-   http://localhost:4173/?filter=%7B%22project%22%3A%22aaa%22%2C%22type%22%3A%5B%22%E9%A1%B9%E7%9B%AE%22%5D%7D
+   http://localhost:9766/?filter=%7B%22project%22%3A%22aaa%22%2C%22type%22%3A%5B%22%E9%A1%B9%E7%9B%AE%22%5D%7D
    ```
    - 预期：页面加载后筛选条件解析存入全局状态，后续点击节点展开（`POST /api/graph/expand`）或加载更多邻居（`POST /api/graph/neighbors`）时，请求体自动附带 `filter` 字段。
    - 编码前 JSON：`{"project":"aaa","type":["项目"]}`

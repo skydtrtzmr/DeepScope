@@ -1,3 +1,4 @@
+import { config as cfg, graphAuth, graphEndpoints } from '@/lib/app-config';
 import { EntityDetail } from '@/components/graph/entity-detail';
 import { GraphWorkspace } from '@/components/graph/graph-workspace';
 import { useEffect, useCallback, useMemo, useState, useRef } from 'react';
@@ -6,7 +7,7 @@ import { NodeDetail } from '@/components/graph/node-detail-card';
 import { GraphToolbar } from '@/components/graph/graph-toolbar';
 import { AssociatedNodeList } from '@/components/graph/associated-node--list';
 import { useGraphStore } from '@/lib/stores/graph-store';
-import { fetchInitialGraph, fetchNodesByIds, expandGraph, setApiBaseUrl, setEndpointPaths, setTokenConfig, setToken, onTokenExpired } from '@/lib/api';
+import { fetchInitialGraph, fetchNodesByIds, expandGraph, setEndpointPaths, setTokenConfig, setToken, onTokenExpired } from '@/lib/api';
 import type { GraphData, SliderLimits } from '@/types/graph';
 import { buildCategoryColorMap, setCategoryColorConfig } from '@/lib/graph-color';
 import { Button } from '@/components/ui/button';
@@ -40,131 +41,85 @@ export function AppContent() {
 
   // 加载外部配置文件
   useEffect(() => {
-    fetch(new URL('app-config.json', document.baseURI))
-      .then((res) => {
-        if (!res.ok) return null;
-        return res.json();
-      })
-      .then((cfg) => {
-        // —— 1. API base URL ——
-        // 优先级：app-config.json → ?api=
-        let baseUrl = cfg?.apiBaseUrl || '';
-        if (cfg?.apiBaseUrl) {
-          setApiBaseUrl(cfg.apiBaseUrl);
-          console.log('[config] 已设置 API base URL:', cfg.apiBaseUrl);
-        }
-        const apiParam = new URLSearchParams(window.location.search).get('api');
-        if (apiParam) {
-          baseUrl = apiParam.replace(/\/+$/, '');
-          // 自动补协议头（避免被浏览器当成相对路径）
-          if (!/^https?:\/\//i.test(baseUrl)) {
-            baseUrl = 'http://' + baseUrl;
-          }
-          setApiBaseUrl(baseUrl);
-          console.log('[config] URL 参数 ?api= 覆盖 API base URL:', baseUrl);
-        }
-
-        // —— 2. 端点路径 ——
-        // 优先级：代码默认值 → app-config.json apiEndpoints → URL 参数 ?api-xxx=
-        if (cfg?.apiEndpoints) {
-          setEndpointPaths(cfg.apiEndpoints);
-          console.log('[config] 已加载 API 端点配置:', cfg.apiEndpoints);
-        }
-        const params = new URLSearchParams(window.location.search);
-        const urlOverrides: Record<string, string> = {};
-        const endpointNames = ['initial', 'expand', 'neighbors', 'nodes'];
-        for (const name of endpointNames) {
-          const val = params.get(`api-${name}`);
-          if (val) urlOverrides[name] = val;
-        }
-        if (Object.keys(urlOverrides).length > 0) {
-          setEndpointPaths(urlOverrides);
-          console.log('[config] URL 参数覆盖端点路径:', urlOverrides);
-        }
-
-        // —— 3. Token 认证 ——
-        // 优先级：app-config.json auth → URL 参数 ?token=
-        if (cfg?.auth) {
-          setTokenConfig({
-            enabled: cfg.auth.enabled !== false,
-            tokenEndpoint: cfg.auth.tokenEndpoint,
-            refreshGraceSeconds: cfg.auth.refreshGraceSeconds,
-          });
-          onTokenExpired(() => setTokenExpired(true));
-          console.log('[config] 已加载 auth 配置:', cfg.auth);
-        }
-        const tokenParam = new URLSearchParams(window.location.search).get('token');
-        if (tokenParam) {
-          setToken(tokenParam);
-          console.log('[config] URL 参数 ?token= 已设置');
-        } else if (cfg?.auth?.enabled) {
-          console.warn('[config] auth 已启用但未提供 token，请通过 ?token=<JWT> URL 参数传入');
-        }
-
-        if (cfg?.explore) {
-          updateExploreConfig(cfg.explore);
-          console.log('[config] 已加载探索配置:', cfg.explore);
-        }
-        if (cfg?.highlight) {
-          updateConfig({
-            directRelations: cfg.highlight.directRelations ?? undefined,
-            depth: cfg.highlight.depth ?? undefined,
-          });
-          console.log('[config] 已加载高亮配置:', cfg.highlight);
-        }
-        if (typeof cfg?.maxTotalNodes === 'number') {
-          setMaxTotalNodes(cfg.maxTotalNodes);
-          console.log('[config] 已加载节点上限:', cfg.maxTotalNodes);
-        }
-        if (cfg?.display) {
-          updateDisplaySettings(cfg.display);
-          console.log('[config] 已加载显示配置:', cfg.display);
-        }
-        if (cfg?.batchLoad) {
-          updateBatchLoadConfig({ pageSize: cfg.batchLoad.pageSize ?? undefined });
-          console.log('[config] 已加载分批加载配置:', cfg.batchLoad);
-        }
-        if (cfg?.categoryColors) {
-          setCategoryColorConfig(cfg.categoryColors);
-          console.log('[config] 已加载 Category 颜色配置:', cfg.categoryColors);
-        }
-        // 滑块上限（从 explore、highlight、batchLoad 中提取上限字段）
-        const limits: Partial<SliderLimits> = {};
-        if (cfg?.explore) {
-          if (typeof cfg.explore.mMax === 'number') limits.exploreMMax = cfg.explore.mMax;
-          if (typeof cfg.explore.nMax === 'number') limits.exploreNMax = cfg.explore.nMax;
-        }
-        if (cfg?.highlight) {
-          if (typeof cfg.highlight.directRelationsMax === 'number') limits.highlightDirectRelationsMax = cfg.highlight.directRelationsMax;
-          if (typeof cfg.highlight.depthMax === 'number') limits.highlightDepthMax = cfg.highlight.depthMax;
-        }
-        if (cfg?.batchLoad) {
-          if (typeof cfg.batchLoad.pageSizeMax === 'number') limits.batchLoadPageSizeMax = cfg.batchLoad.pageSizeMax;
-        }
-        if (Object.keys(limits).length > 0) {
-          setSliderLimits(limits);
-          console.log('[config] 已加载滑块上限:', limits);
-        }
-
-        // —— 6. 请求过滤条件（从 URL 参数 ?filter=ENCODED_JSON 解析） ——
-        const filterParam = params.get('filter');
-        if (filterParam) {
-          try {
-            const filters = JSON.parse(decodeURIComponent(filterParam));
-            useGraphStore.getState().setRequestFilters(filters);
-            console.log('[config] 已设置请求过滤条件:', filters);
-          } catch (e) {
-            console.warn('[config] 解析 filter JSON 失败:', filterParam, e);
-          }
-        }
-
-        setConfigReady(true);
-        console.log('[config] 配置加载完成，apiBaseUrl 已就绪');
-      })
-      .catch(() => {
-        // 配置文件不存在或解析失败时也标记完成，使用代码默认值
-        setConfigReady(true);
+    // 端点路径
+    // 优先级：代码默认值 → thirdPartyGraph.endpoints → URL 参数 ?api-xxx=
+    if (graphEndpoints) {
+      setEndpointPaths(graphEndpoints);
+    }
+    const params = new URLSearchParams(window.location.search);
+    const urlOverrides: Record<string, string> = {};
+    const endpointNames = ['initial', 'expand', 'neighbors', 'nodes'];
+    for (const name of endpointNames) {
+      const val = params.get(`api-${name}`);
+      if (val) urlOverrides[name] = val;
+    }
+    if (Object.keys(urlOverrides).length > 0) {
+      setEndpointPaths(urlOverrides);
+    }
+    // Token 认证
+    // 优先级：thirdPartyGraph.auth → URL 参数 ?token=
+    if (graphAuth) {
+      setTokenConfig({
+        enabled: graphAuth.enabled !== false,
+        tokenEndpoint: graphAuth.tokenEndpoint,
+        refreshGraceSeconds: graphAuth.refreshGraceSeconds,
       });
+      onTokenExpired(() => setTokenExpired(true));
+    }
+    const tokenParam = params.get(graphAuth?.tokenParam || 'token') ?? params.get('token');
+    if (tokenParam) {
+      setToken(tokenParam);
+    } else if (graphAuth?.enabled) {
+      console.warn('[config] auth 已启用但未提供 token，请通过 ?token=<JWT> URL 参数传入');
+    }
+    if (cfg.explore) {
+      updateExploreConfig(cfg.explore);
+    }
+    if (cfg.highlight) {
+      updateConfig({
+        directRelations: cfg.highlight.directRelations ?? undefined,
+        depth: cfg.highlight.depth ?? undefined,
+      });
+    }
+    if (typeof cfg.maxTotalNodes === 'number') {
+      setMaxTotalNodes(cfg.maxTotalNodes);
+    }
+    if (cfg.display) {
+      updateDisplaySettings(cfg.display);
+    }
+    if (cfg.batchLoad) {
+      updateBatchLoadConfig({ pageSize: cfg.batchLoad.pageSize ?? undefined });
+    }
+    if (cfg.categoryColors) {
+      setCategoryColorConfig(cfg.categoryColors);
+    }
+    // 滑块上限（从 explore、highlight、batchLoad 中提取上限字段）
+    const limits: Partial<SliderLimits> = {};
+    if (cfg.explore) {
+      if (typeof cfg.explore.mMax === 'number') limits.exploreMMax = cfg.explore.mMax;
+      if (typeof cfg.explore.nMax === 'number') limits.exploreNMax = cfg.explore.nMax;
+    }
+    if (cfg.highlight) {
+      if (typeof cfg.highlight.directRelationsMax === 'number') limits.highlightDirectRelationsMax = cfg.highlight.directRelationsMax;
+      if (typeof cfg.highlight.depthMax === 'number') limits.highlightDepthMax = cfg.highlight.depthMax;
+    }
+    if (cfg.batchLoad) {
+      if (typeof cfg.batchLoad.pageSizeMax === 'number') limits.batchLoadPageSizeMax = cfg.batchLoad.pageSizeMax;
+    }
+    if (Object.keys(limits).length > 0) {
+      setSliderLimits(limits);
+    }
+    // 请求过滤条件（从 URL 参数 ?filter=ENCODED_JSON 解析）
+    const filterParam = params.get('filter');
+    if (filterParam) {
+      try {
+        const filters = JSON.parse(decodeURIComponent(filterParam));
+        useGraphStore.getState().setRequestFilters(filters);
+      } catch (e) {
+        console.warn('[config] 解析 filter JSON 失败:', filterParam, e);
+      }
+    }
+    setConfigReady(true);
   }, [updateExploreConfig]);
 
   // domain 变化时加载初始图谱数据

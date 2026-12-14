@@ -1,3 +1,4 @@
+import { defaultBase } from '@/lib/app-config';
 import { createRoot } from 'react-dom/client';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { WorkbenchCanvas } from './components/graph/workbench-canvas';
@@ -12,7 +13,7 @@ type Bucket = {id:string;key:unknown;label:string;count:number;metrics:Record<st
 type Result = {scope:string;root:GraphNode;groups:Bucket[];total:number;metrics:{id:string;name:string;unit:string}[];metric_job?:string;metric_error?:string;context:unknown};
 type Members = {nodes:GraphNode[];total:number;offset:number;has_more:boolean};
 async function api<T>(path:string,body?:unknown):Promise<T> {
-  const r = await fetch('/api/graph/'+path,body ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)} : {});
+  const r = await fetch(defaultBase + '/api/graph/'+path,body ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)} : {});
   const data = await r.json();
   if(!r.ok) throw new Error(data.detail || '查询失败');
   return data;

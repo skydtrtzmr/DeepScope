@@ -1,3 +1,4 @@
+import { defaultBase } from '@/lib/app-config';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildCategoryColorMap } from '@/lib/graph-color';
 import './live-explorer.css';
@@ -14,7 +15,7 @@ const empty: Bucket = { open: false, nodes: [], edges: [], more: true, offset: 0
 const domain = new URLSearchParams(location.search).get('domain') || 'domain1';
 
 async function request<T>(path: string, signal: AbortSignal, body?: object): Promise<T> {
-  const response = await fetch('/api/graph/' + path, {
+  const response = await fetch(defaultBase + '/api/graph/' + path, {
     signal, method: body ? 'POST' : 'GET',
     headers: body ? { 'Content-Type': 'application/json' } : undefined,
     body: body && JSON.stringify(body),

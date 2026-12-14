@@ -7,7 +7,7 @@ DeepScope 图谱数据测试服务。
     uv run python server.py --port 9000  # 指定端口（推荐）
 
 依赖:
-    uv pip install fastapi uvicorn
+    uv pip install fastapi uvicorn pyjwt
 """
 
 import argparse
@@ -108,7 +108,6 @@ def get_db(domain: str = ""):
     db_path = _get_db_path(domain or DEFAULT_DOMAIN)
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, check_same_thread=False)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
     try:
         yield conn
     finally:
@@ -511,6 +510,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="DeepScope Graph Server")
     parser.add_argument("port", nargs="?", type=int, default=None, help="服务端口")
     parser.add_argument("--port", dest="port_kw", type=int, default=None, help="服务端口（推荐）")
+    parser.add_argument("--host", default="127.0.0.1", help="默认仅供本机联调")
     args = parser.parse_args()
     port = args.port or args.port_kw or 8002
 
@@ -520,4 +520,4 @@ if __name__ == "__main__":
     print(f"发现 domains: {DOMAIN_NAMES}")
     print(f"默认域: {DEFAULT_DOMAIN}")
     print(f"初始节点配置: {INIT_CONFIG_PATH}")
-    uvicorn.run(app, host="0.0.0.0", port=port)
+    uvicorn.run(app, host=args.host, port=port)

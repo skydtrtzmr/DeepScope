@@ -13,7 +13,7 @@ interface DocViewerProps {
   onClose: () => void;
 }
 
-const DOC_INDEX = '/doc/index.json';
+const DOC_INDEX = './doc/index.json';
 
 export function DocViewer({ open, onClose }: DocViewerProps) {
   const [docs, setDocs] = useState<DocMeta[]>([]);
@@ -45,7 +45,7 @@ export function DocViewer({ open, onClose }: DocViewerProps) {
   const openDoc = useCallback((filename: string) => {
     setLoading(true);
     setError('');
-    fetch(`/doc/${filename}`)
+    fetch(`./doc/${filename}`)
       .then((r) => {
         if (!r.ok) throw new Error('加载失败');
         return r.text();

@@ -1,3 +1,4 @@
+import { config, type GraphSettings } from '@/lib/app-config';
 import { useGraphPreferences } from './graph-preferences';
 import { pageNode, edgeKey, entityGraph, type Batch } from './graph-data';
 import { ArrowLeft, ArrowRight, BookOpen, ChevronDown, ChevronRight, Globe, FileText, Folder, Layers, List, Moon, Network, Sun, Tag } from 'lucide-react';
@@ -10,7 +11,7 @@ import {
   read, restoreScroll, stepHistory, useKnowledgeLinks, useLocation, type Body, type NeighborPage,
 } from './util';
 import { AggregationPanel, AggregationPreferences, useAggregation, useAggregationOrders, useSubjectCatalog, useRelatedExpansionThreshold } from './aggregation-preferences';
-import { LOCAL_GRAPH_NODE_LABEL_FONT_SIZE, LocalGraphExplorer, type GraphSettings, type LocalGraphHierarchy } from './local-graph-explorer';
+import { LOCAL_GRAPH_NODE_LABEL_FONT_SIZE, LocalGraphExplorer, type LocalGraphHierarchy } from './local-graph-explorer';
 import { DirectoryTree } from './directory-tree';
 import { DirectorySidebar } from './directory-sidebar';
 import { FolderListing } from './folder-listing';
@@ -21,8 +22,6 @@ import { Article, stripTitle, buildToc, type TocEntry } from './knowledge-articl
 import { NoteProperties } from './note-properties';
 import { formatNodeLabel } from '@/lib/graph-label';
 import './snapshot-reader.css';
-
-type KnowledgeAppConfig = GraphSettings & { knowledgeTitle?: string };
 
 // Local graph, top of the right sidebar (Quartz graph widget).
 // Neighbours are aggregated (not filtered): grouped into one node per value of the
@@ -391,14 +390,6 @@ function DomainSwitcher({ current, domains }: { current: { id: string; name: str
 
 export function SnapshotReader() {
   const location = useLocation();
-  const { data: config } = useQuery({
-    queryKey: ['knowledge-app-config'], staleTime: Infinity,
-    queryFn: async ({ signal }): Promise<KnowledgeAppConfig> => {
-      const response = await fetch(new URL('app-config.json', document.baseURI), { signal, cache: 'no-cache' });
-      if (!response.ok) throw new Error('无法读取知识库前端配置');
-      return response.json();
-    },
-  });
   const knowledgeTitle = (typeof config?.knowledgeTitle === 'string' && config.knowledgeTitle.trim()) || 'DeepScope 知识库';
   const [globalLocation, setGlobalLocation] = useState<string | null>(null);
   const [reading, setReading] = useState(() => localStorage.getItem('knowledge-reading-mode') === 'true');
