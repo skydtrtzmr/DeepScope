@@ -42,6 +42,7 @@ interface BranchProps {
 function FolderBranch({ domain, folder, depth, openSet, onToggle, activeFolder, activePage, isFolderPage }: BranchProps) {
   const { showFiles, hiddenFolders } = useDirectoryVisibility();
   const open = openSet.has(folder.id);
+  const currentFolder = isFolderPage && activeFolder === folder.id;
   const { order } = useAggregation(domain, folder.id, open);
   const children = useChildren(domain, folder.id, order, [], open);
   const subfolders = hiddenFolders ? children.data?.pages[0]?.folders.filter(f => !hiddenFolders.has(f.id)) ?? [] : [];
@@ -51,7 +52,7 @@ function FolderBranch({ domain, folder, depth, openSet, onToggle, activeFolder, 
 
   return (
     <>
-      <div className="dir-row" style={{ paddingLeft: depth * 14 }}>
+      <div className={`dir-row${currentFolder ? ' is-current' : ''}`} style={{ paddingLeft: depth * 14 }}>
         <button type="button" className="dir-chevron" aria-expanded={open} onClick={() => onToggle(folder.id)} aria-label={open ? '折叠目录' : '展开目录'}>
           <ChevronRight size={15} strokeWidth={2.4} className={open ? 'dir-chevron-open' : undefined} />
         </button>
@@ -96,7 +97,7 @@ function GroupBranch({ domain, folder, order, branch, count, depth, activePage, 
   const data = children.data?.pages[0];
   const label = useDimensionValueLabel(domain, folder, branch[branch.length - 1]);
   return <>
-    <div className="dir-row dir-group-row" style={{ paddingLeft: depth * 14 }}>
+    <div className={`dir-row dir-group-row${current ? ' is-current' : ''}`} style={{ paddingLeft: depth * 14 }}>
       <button type="button" className="dir-chevron" aria-label={(open ? '收起 ' : '展开 ') + label} aria-expanded={open} onClick={() => setOpen(!open)}>
         <ChevronRight size={15} className={open ? 'dir-chevron-open' : undefined} />
       </button>
@@ -116,8 +117,9 @@ function GroupBranch({ domain, folder, order, branch, count, depth, activePage, 
 }
 
 function PageRow({ domain, page, depth, activePage, isFolderPage }: { domain: string; page: Page; depth: number; activePage: string | null; isFolderPage: boolean }) {
+  const current = !isFolderPage && activePage === page.id;
   return (
-    <div className="dir-row" style={{ paddingLeft: depth * 14 }}>
+    <div className={`dir-row${current ? ' is-current' : ''}`} style={{ paddingLeft: depth * 14 }}>
       <span className="dir-chevron-placeholder" />
       <FileText className="dir-icon" size={15} />
       <Link domain={domain} to={address(domain, page.id)} className="dir-link" aria-current={!isFolderPage && activePage === page.id ? 'page' : undefined}>{page.title}</Link>

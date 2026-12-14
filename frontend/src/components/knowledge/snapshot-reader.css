@@ -35,7 +35,7 @@
 .knowledge-directory-resizer{position:absolute;z-index:2;inset-block:0;right:-5px;width:10px;cursor:col-resize;touch-action:none;outline:none}
 .knowledge-directory-resizer::after{content:"";position:absolute;inset-block:0;left:4px;width:2px;background:transparent}
 .knowledge-directory-resizer:hover::after,.knowledge-directory-resizer:focus-visible::after,.knowledge-directory-column[data-resizing=true] .knowledge-directory-resizer::after{background:var(--knowledge-link,#4d7ea8)}
-.knowledge-layout:has(.knowledge-directory-column[data-resizing=true]){cursor:col-resize;user-select:none}
+.knowledge-directory-column[data-resizing=true],.knowledge-directory-column[data-resizing=true]~main,.knowledge-directory-column[data-resizing=true]~aside{cursor:col-resize;user-select:none}
 .knowledge-layout .sidebar,.knowledge-layout main{overflow:auto;height:100%;min-height:0}
 .knowledge-layout .sidebar{display:flex;flex-direction:column;gap:22px;box-sizing:border-box}
 .knowledge-layout .sidebar.left{overflow:hidden;background:var(--knowledge-raised,#f8f9fa);border-right:1px solid var(--knowledge-border,#e0e5ea);padding:14px 10px 24px}
@@ -85,7 +85,7 @@
 .dir-tree .dir-link{flex:1;min-width:0;display:block;padding:4px 2px;color:var(--knowledge-text,#343a40);text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dir-tree .dir-link:hover{color:var(--knowledge-link,#284b63)}
 .dir-tree .dir-link-folder{font-weight:600}
-.dir-row:has([aria-current="page"]){background:var(--knowledge-hover,#e2e8ee)}
+.dir-row.is-current{background:var(--knowledge-hover,#e2e8ee)}
 .dir-tree [aria-current="page"]{color:var(--knowledge-link,#284b63);font-weight:650}
 .dir-children{position:relative}
 .dir-children::before{content:"";position:absolute;left:var(--dir-guide, 9px);top:2px;bottom:6px;width:1px;background:var(--knowledge-hover,#dde3e8)}
@@ -404,7 +404,7 @@ ul.toc-content .depth-3{padding-left:3rem}
 .dir-tree .dir-row-link{display:flex;align-items:center;gap:5px;padding-left:0}
 .dir-row-link>span:first-of-type{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .dir-row-link .dir-group-count{flex:none;margin-left:auto}
-.dir-tree .dir-row:has([aria-current="page"]){background:var(--knowledge-hover,#e2e8ee)}
+.dir-tree .dir-row.is-current{background:var(--knowledge-hover,#e2e8ee)}
 .dir-group-chevron{display:grid;place-items:center;flex:none;width:20px;color:var(--knowledge-link,#5c6a77)}
 .dir-group-chevron svg{transition:transform .15s ease}
 .dir-group-icon{color:var(--knowledge-link,#5782a8)}
@@ -498,7 +498,7 @@ ul.toc-content .depth-3{padding-left:3rem}
 
 .scope-enlarge{position:absolute;bottom:10px;right:10px;background:var(--knowledge-surface,white);border:1px solid var(--knowledge-border,#c7d2df);border-radius:5px;padding:6px}
 .local-graph-actions a{display:inline-flex;align-items:center;border:1px solid var(--knowledge-border,#9db5ca);border-radius:5px;padding:4px 9px;color:var(--knowledge-link,#285878);font-weight:500;text-decoration:none}
-.knowledge-graph-dialog .local-graph-inspector:has(>.local-graph-list){display:grid;grid-template-rows:minmax(0,1fr) minmax(0,1fr)}
+.knowledge-graph-dialog .local-graph-inspector.has-related{display:grid;grid-template-rows:minmax(0,1fr) minmax(0,1fr)}
 .knowledge-graph-dialog .local-graph-info{max-height:none;padding:12px 14px;font-size:13px}
 .knowledge-graph-detail>h3{align-items:center;font-size:15px;font-weight:650;line-height:1.4}
 .knowledge-graph-detail>h3 small{flex:none}
