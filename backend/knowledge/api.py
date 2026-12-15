@@ -577,38 +577,52 @@ def field_keys(domain: str, folder: str = ""):
     return {"fields": sorted(keys)}
 
 
-def classification_graph(domain, matched, filters, orders):
-    settings_by_folder = {}
-    next_fields = {}
-    assignments, buckets = {}, {}
-    used = {field for field, _ in filters}
-    for page in matched:
-        folder = page["folder_id"]
-        if folder not in settings_by_folder:
-            settings = dimension_settings(domain, folder)
-            settings_by_folder[folder] = settings
-            next_fields[folder] = next((field for field in orders.get(_normalize_scope(folder), settings["aggregation"])
-                                        if field in settings["aggregation"] and field not in used), None)
-        field = next_fields[folder]
-        value = grouping_value(page["frontmatter"], field) if field else None
-        if value is not None:
-            key = (folder, field, value)
-            buckets[key] = buckets.get(key, 0) + 1
-            assignments[page["id"]] = key
+def graph_dimension_groups(members, fields, value_of, minimum):
+    """Choose a dimension for the entire sibling set, never filter individual buckets."""
+    threshold = max(2, minimum or 1)
+    if len(members) <= threshold:
+        return None
+    for field in fields:
+        buckets = {}
+        for member in members:
+            buckets.setdefault(value_of(member, field), []).append(member)
+        if len(buckets) > 1 and any(len(group) >= threshold for group in buckets.values()):
+            return field, buckets
+    return None
 
-    nodes, represented = {}, {}
+
+def classification_graph(domain, matched, filters, orders):
+    by_folder = {}
     for page in matched:
-        key = assignments.get(page["id"])
-        if key and (key[2] == UNCLASSIFIED or buckets[key] >= (settings_by_folder[key[0]]["min_group_size"] or 1)):
-            folder, field, value = key
-            node_id = "classification:" + json.dumps(key, ensure_ascii=False)
-            nodes[node_id] = {"id": node_id, "title": value, "classification": {
-                "folder": folder, "field": field, "value": value, "count": buckets[key],
-            }}
+        by_folder.setdefault(page["folder_id"], []).append(page)
+    used = {field for field, _ in filters}
+    nodes, represented = {}, {}
+    for folder, pages in by_folder.items():
+        settings = dimension_settings(domain, folder)
+        allowed = settings["aggregation"]
+        fields = [field for field in orders.get(_normalize_scope(folder), allowed)
+                  if field in allowed and field not in used]
+        selected = graph_dimension_groups(
+            pages, fields, lambda page, field: grouping_value(page["frontmatter"], field),
+            settings["min_group_size"],
+        )
+        if selected:
+            field, buckets = selected
+            for value, members in buckets.items():
+                node_id = "classification:" + json.dumps((folder, field, value), ensure_ascii=False)
+                nodes[node_id] = {"id": node_id, "title": value, "classification": {
+                    "folder": folder, "field": field, "value": value, "count": len(members),
+                }}
+                for page in members:
+                    represented[page["id"]] = node_id
         else:
-            node_id = page["id"]
-            nodes[node_id] = {"id": node_id, "title": page["title"], "folder_id": page["folder_id"]}
-        represented[page["id"]] = node_id
+            for page in pages:
+                node_id = page["id"]
+                node = {"id": node_id, "title": page["title"], "folder_id": folder}
+                if fields and len(pages) > 1:
+                    node["dimension_hint"] = {"field": fields[0], "value": grouping_value(page["frontmatter"], fields[0])}
+                nodes[node_id] = node
+                represented[node_id] = node_id
     # Reserve the limited canvas space for groups before individual documents.
     visible = sorted(nodes.values(), key=lambda node: "classification" not in node)[:100]
     visible.sort(key=lambda node: node.get("classification", {}).get("value") == UNCLASSIFIED)
@@ -866,15 +880,12 @@ class NeighborGroupQuery(BaseModel):
     id: str
     fields: list[str]
     orders: dict[str, list[str]] = Field(default_factory=dict)
-    path: list[str] = Field(default_factory=list)
+    path: list[str | None] = Field(default_factory=list)
     limit: int = Field(5, ge=1, le=100)
     minimum: int = Field(1, ge=1)
     offset: int = Field(0, ge=0)
-    hierarchy: Literal["compact", "full"] = "full"
-
-
-# A small subject or classification branch can show its members directly.
-LOCAL_GRAPH_DIRECT_LIMIT = 3
+    hierarchy: Literal["compact", "full"] = "compact"
+    member_ids: list[str] | None = None
 
 
 @router.post("/{domain}/neighbor-groups")
@@ -883,6 +894,10 @@ def neighbor_groups(domain: str, request: NeighborGroupQuery):
         rows = db.execute("SELECT id,title,type,folder_id,frontmatter FROM nodes WHERE id != ? AND type != 'tag' AND id IN "
                           "(SELECT target FROM edges WHERE type!='tag' AND source=? UNION SELECT source FROM edges WHERE type!='tag' AND target=?) ORDER BY id",
                           (request.id, request.id, request.id)).fetchall()
+        # Only group new peers loaded for this anchor, across all exploration batches.
+        if request.member_ids is not None:
+            included = set(request.member_ids)
+            rows = [row for row in rows if row["id"] in included]
         buckets, loose, matching = {}, [], []
         branch = list(request.path)
         compact = request.hierarchy == "compact"
@@ -890,6 +905,8 @@ def neighbor_groups(domain: str, request: NeighborGroupQuery):
         minimum = request.minimum
         if request.path:
             scope = request.path[0]
+            if not scope:
+                raise HTTPException(400, "无效的主体路径")
             settings = dimension_settings(domain, scope)
             allowed = settings["aggregation"]
             fields = [f for f in request.orders.get(_normalize_scope(scope), allowed) if f in allowed]
@@ -908,26 +925,38 @@ def neighbor_groups(domain: str, request: NeighborGroupQuery):
                 continue
             fm = json.loads(row["frontmatter"] or "{}")
             values = [subject, *(grouping_value(fm, field) for field in fields)]
-            if values[:len(branch)] == branch:
+            if len(branch) <= len(values) and all(
+                expected is None or expected == actual for expected, actual in zip(branch, values)
+            ):
                 matching.append((row, values))
+        hints = {}
         if branch:
-            # Preserve skipped values in the path so every expansion matches the same members.
-            if compact and matching:
-                while len(branch) <= len(fields):
-                    next_values = {values[len(branch)] for _, values in matching}
-                    if len(next_values) != 1:
-                        break
-                    branch.append(next_values.pop())
-            if len(branch) > len(fields) or (compact and len(matching) <= LOCAL_GRAPH_DIRECT_LIMIT):
+            if compact:
+                selected = graph_dimension_groups(
+                    matching, range(len(branch), len(fields) + 1),
+                    lambda item, index: item[1][index], minimum,
+                )
+                if selected:
+                    index, partitions = selected
+                    # Skipped dimensions can have different values. Null keeps their positions
+                    # without restricting a later expansion to just one member's path.
+                    branch.extend([None] * (index - len(branch)))
+                    buckets = {value: [row for row, _ in items] for value, items in partitions.items()}
+                else:
+                    loose.extend(row for row, _ in matching)
+                    if len(matching) > 1 and len(branch) <= len(fields):
+                        hints = {row["id"]: {"field": fields[len(branch)-1], "value": values[len(branch)]}
+                                 for row, values in matching}
+            elif len(branch) > len(fields):
                 loose.extend(row for row, _ in matching)
             else:
                 for row, values in matching:
                     buckets.setdefault(values[len(branch)], []).append(row)
         groups = []
         for value, members in sorted(buckets.items(), key=lambda pair: (pair[0] == UNCLASSIFIED, pair[0])):
-            if not branch and compact and len(members) <= LOCAL_GRAPH_DIRECT_LIMIT:
+            if not branch and compact and len(members) == 1:
                 loose.extend(members)
-            elif not branch or value == UNCLASSIFIED or len(members) >= minimum:
+            elif compact or not branch or value == UNCLASSIFIED or len(members) >= minimum:
                 subject = branch[0] if branch else value
                 title = titles.get(subject, subject.strip("/") or "根目录")
                 label = f"{title} / {fields[len(branch)-1]}：{value}" if branch else title
@@ -946,6 +975,9 @@ def neighbor_groups(domain: str, request: NeighborGroupQuery):
                 loose.extend(members)
         loose.sort(key=lambda row: row["id"])
         result = neighbor_records(db, request.id, loose[request.offset:request.offset + request.limit], request.offset + request.limit < len(loose), len(loose))
+        for node in result["nodes"]:
+            if node["id"] in hints:
+                node["dimension_hint"] = hints[node["id"]]
         return {**result, "groups": groups}
 
 

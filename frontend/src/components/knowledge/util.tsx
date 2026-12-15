@@ -19,7 +19,8 @@ export function canParseUrl(input: string | URL, base?: string | URL): boolean {
 export type Page = { id: string; title: string; folder_id: string; date?: string; tags?: string[] };
 export type Folder = { id: string; title: string; parent_id: string | null; kind?: string };
 export type Body = { id: string; title: string; type: string; body_md: string | null; folder_id?: string; frontmatter?: Record<string, unknown>; display_fields?: string[] | null };
-export type NeighborNode = Body & { subject?: { id: string; title: string } | null };
+type DimensionHint = { field: string; value: string };
+export type NeighborNode = Body & { dimension_hint?: DimensionHint; subject?: { id: string; title: string } | null };
 export function subjectKey(page: { folder_id?: string; type?: string; subject?: NeighborNode['subject'] }) {
   if (page.subject) return page.subject.id;
   if (page.folder_id) return '/' + (page.folder_id.split('/').filter(Boolean)[0] ?? '');
@@ -40,7 +41,7 @@ export type SearchResponse = { results: SearchHit[]; total: number };
 export type DimensionsResponse = { scope: string; chain: string[]; min_group_size?: number; fields: { field: string; values: { value: string; count: number }[] }[] };
 export type ScopeGraphResponse = {
   count: number;
-  subgraph: { nodes: { id: string; title: string; folder_id?: string; classification?: { subject?: boolean; folder: string; field: string; value: string; count: number } }[]; represented?: number; edges: { source: string; target: string; count?: number }[]; truncated: boolean };
+  subgraph: { nodes: { id: string; title: string; folder_id?: string; dimension_hint?: DimensionHint; classification?: { subject?: boolean; folder: string; field: string; value: string; count: number } }[]; represented?: number; edges: { source: string; target: string; count?: number }[]; truncated: boolean };
 };
 export type DimensionValueResponse = ScopeGraphResponse & {
   field: string;

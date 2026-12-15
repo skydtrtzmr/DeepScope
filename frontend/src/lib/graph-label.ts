@@ -23,17 +23,18 @@ export function formatNodeLabel(node: ViewNode, showSubject = false) {
   return showSubject && info.subject ? `${info.subject}：${info.value}` : info.value;
 }
 
-/** Canvas labels keep the subject on its own line and keep dimension/value
- * adjacent. The square marker gives the dimension a compact visual role
- * without placing a badge far away from the label. */
+// Keep the primary caption independent of the smaller dimension line.
 export function formatCanvasNodeLabel(node: ViewNode, showSubject = false) {
   const info = nodeLabelInfo(node);
-  if (info?.role === 'dimension-group') {
-    const dimension = info.dimensionLabel ?? info.dimension;
-    const detail = `[${dimension}] ${info.value}`;
-    return info.subject ? `${info.subject}\n${detail}` : detail;
-  }
+  if (info?.role === 'dimension-group') return info.subject ?? '';
   return formatNodeLabel(node, showSubject);
+}
+
+export function formatCanvasDimension(node: ViewNode) {
+  const info = node.labelInfo;
+  if (info?.role === 'dimension-group') return `[${info.dimensionLabel ?? info.dimension}] ${info.value}`;
+  const hint = node.dimensionHint;
+  return hint ? `[${hint.field}] ${hint.value}` : '';
 }
 
 export function nodeValueLabel(node: ViewNode) {

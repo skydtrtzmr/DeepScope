@@ -7,11 +7,11 @@ import { keepPreviousData, useInfiniteQuery, useQueries, useQuery, type UseQuery
 import { ExplorerCanvas, GraphDarkMode } from '../graph/explorer-canvas';
 import type { Projection, ViewNode } from '@/types/graph-view';
 import {
-  address, base, fresh, Link, navigate, neighborsQuery, pageQuery,
-  read, restoreScroll, stepHistory, useKnowledgeLinks, useLocation, type Body, type NeighborPage,
+  address, base, subjectKey, fresh, Link, navigate, neighborsQuery, pageQuery,
+  read, restoreScroll, stepHistory, useKnowledgeLinks, useLocation, type Body, type NeighborNode, type NeighborPage,
 } from './util';
 import { AggregationPanel, AggregationPreferences, useAggregation, useAggregationOrders, useSubjectCatalog, useRelatedExpansionThreshold } from './aggregation-preferences';
-import { LOCAL_GRAPH_NODE_LABEL_FONT_SIZE, LocalGraphExplorer, type LocalGraphHierarchy } from './local-graph-explorer';
+import { LOCAL_GRAPH_NODE_LABEL_FONT_SIZE, LocalGraphExplorer } from './local-graph-explorer';
 import { DirectoryTree } from './directory-tree';
 import { DirectorySidebar } from './directory-sidebar';
 import { FolderListing } from './folder-listing';
@@ -26,7 +26,7 @@ import './snapshot-reader.css';
 // Local graph, top of the right sidebar (Quartz graph widget).
 // Neighbours are aggregated (not filtered): grouped into one node per value of the
 type GroupPage = NeighborPage & { groups: {
-  value: string; label: string; count: number; path?: string[];
+  value: string; label: string; count: number; path?: (string | null)[];
   kind?: 'subject-group' | 'dimension-group'; subject?: string; dimension?: string; dimensionLabel?: string;
 }[] };
 const groupResults = (queries: UseQueryResult<GroupPage>[]) => ({ pages: queries.map(q => q.data), error: queries.find(q=>q.error)?.error?.message });
@@ -65,8 +65,6 @@ function Related({ domain, page, config }: { domain: string; page: Body; config?
   const [selected, select] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [useGroups, setGrouped] = useState(true);
-  const [hierarchy, setHierarchy] = useState<LocalGraphHierarchy>(() =>
-    localStorage.getItem('knowledge-local-graph-hierarchy') === 'full' ? 'full' : 'compact');
   const [extra, setExtra] = useState<Batch[]>([]);
   const [generation, resetGeneration] = useState(0);
   const [limits, setLimits] = useState<Record<string,number>>({});
@@ -74,12 +72,6 @@ function Related({ domain, page, config }: { domain: string; page: Body; config?
   const batch = prefs?.batch ?? 5;
   function reset() {
     select(null); setExpanded(new Set()); setExtra([]); setLimits({}); setGrouped(true); resetGeneration(n=>n+1);
-  }
-  function changeHierarchy(next: LocalGraphHierarchy) {
-    setHierarchy(next);
-    localStorage.setItem('knowledge-local-graph-hierarchy', next);
-    setExpanded(new Set());
-    setLimits({});
   }
   const modal = useRef<HTMLDialogElement>(null);
   const [enlarged, enlarge] = useState(false);
@@ -92,14 +84,30 @@ function Related({ domain, page, config }: { domain: string; page: Body; config?
   const related = useMemo(() => query.data?.pages.flatMap(p => p.nodes) ?? [], [query.data]);
   const relations = useMemo(() => query.data?.pages.flatMap(p => p.edges) ?? [], [query.data]);
   useEffect(()=>{ setExpanded(new Set()); setLimits({}); },[orderKey,groupOrderKey]);
-  const paths = useMemo(()=>['[]', ...expanded], [expanded]);
-  const requests = useMemo(()=>paths.flatMap(key=>Array.from({length:limits[key] ?? 1},(_,i)=>({key,offset:i*batch}))),[paths,limits,batch]);
-  const response = useQueries({queries:requests.map(({key,offset})=>({
-    queryKey:['local-groups',domain,page.id,hierarchy,groupOrderKey,key,offset,batch,dims.data?.min_group_size],
+  // Namespace every path by its real anchor. Two people can each have a 问答 group.
+  const rootKey = JSON.stringify([page.id]);
+  const explored = useMemo(() => {
+    const peers = new Map<string, string[]>();
+    for (const part of extra) {
+      if (part.parent === page.id || !part.nodes.length) continue;
+      const ids = peers.get(part.parent) ?? [];
+      ids.push(...part.nodes.map(n => n.id));
+      peers.set(part.parent, ids);
+    }
+    return peers;
+  }, [page.id, extra]);
+  const paths = useMemo(() => [rootKey, ...Array.from(explored.keys(), id => JSON.stringify([id])), ...expanded],
+    [rootKey, explored, expanded]);
+  const requests = useMemo(() => paths.flatMap(key => {
+    const [anchor, ...path]: [string, ...(string | null)[]] = JSON.parse(key);
+    return Array.from({length:limits[key] ?? 1}, (_,i) => ({key,anchor,path,offset:i*batch}));
+  }), [paths,limits,batch]);
+  const response = useQueries({queries:requests.map(({key,anchor,path,offset})=>({
+    queryKey:['local-groups',domain,page.id,groupOrderKey,key,offset,batch,dims.data?.min_group_size,explored.get(anchor)],
     enabled: !dims.isPending,
     queryFn: async ({signal}: {signal:AbortSignal}) => {
       const res=await fetch(base+'/'+encodeURIComponent(domain)+'/neighbor-groups',{method:'POST',signal,headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({id:page.id,fields:order,orders,path:JSON.parse(key),hierarchy,limit:batch,offset,minimum:dims.data?.min_group_size ?? 1})});
+        body:JSON.stringify({id:anchor,fields:order,orders,path,hierarchy:'compact',member_ids:explored.get(anchor),limit:batch,offset,minimum:dims.data?.min_group_size ?? 1})});
       if (!res.ok) throw new Error('分类成员查询失败');
       return await res.json() as GroupPage;
     },staleTime:60000
@@ -129,36 +137,44 @@ function Related({ domain, page, config }: { domain: string; page: Body; config?
     const nodes: ViewNode[] = [];
     const edges: Projection['edges'] = [];
     const seen = new Set<string>();
-    function addEntity(page: Body, depth: number, parentId?: string) {
+    function addEntity(page: NeighborNode, depth: number, parentId?: string) {
       if (seen.has(page.id)) return;
       seen.add(page.id);
-      nodes.push(pageNode(page, depth, parentId, subjectTitles));
+      nodes.push({ ...pageNode(page, depth, parentId, subjectTitles), dimensionHint: page.dimension_hint });
     }
     function membership(parent: string, child: string) {
       edges.push({ id: JSON.stringify(['membership', parent, child]), source: parent, target: child, kind: 'membership' });
     }
     const allEdges = new Map<string,NeighborPage['edges'][number]>();
-    function branch(key:string, parent:string, depth:number) {
+    function branch(key:string, anchor:string, parent:string, depth:number) {
       const slice=result.pages[paths.indexOf(key)];
       if (!slice) return;
-      for (const n of slice.nodes) { addEntity(n,depth,parent); if(parent!==page.id) membership(parent,n.id); }
+      for (const n of slice.nodes) { addEntity(n,depth,parent); if(parent!==anchor) membership(parent,n.id); }
       for (const e of slice.edges) allEdges.set(edgeKey(e),e);
       for (const g of slice.groups) {
-        const id=JSON.stringify(g.path ?? [...JSON.parse(key),g.value]);
+        const id=JSON.stringify(g.path ? [anchor,...g.path] : [...JSON.parse(key),g.value]);
         const subjectGroup = g.kind === 'subject-group' || (!g.kind && depth === 1);
         const labelInfo = subjectGroup
           ? { role: 'subject-group' as const, subject: g.subject ?? g.label, value: g.subject ?? g.label }
           : { role: 'dimension-group' as const, subject: g.subject, dimension: g.dimension ?? '', dimensionLabel: g.dimensionLabel, value: g.value };
         nodes.push({id, subjectGroup, label: labelInfo.value, labelInfo, kind:'group',depth,parentId:parent,count:g.count,expanded:expanded.has(id)});
         membership(parent,id);
-        if(expanded.has(id)) branch(id,id,depth+1);
+        if(expanded.has(id)) branch(id,anchor,id,depth+1);
       }
     }
-    addEntity(page,0); branch('[]',page.id,1);
-    for(const part of extra) {
-      if(!seen.has(part.parent)) continue;
-      for(const n of part.nodes) addEntity(n,1,part.parent);
-      for(const e of part.edges) allEdges.set(edgeKey(e),e);
+    addEntity(page,0);
+    branch(rootKey,page.id,page.id,1);
+    const rootSubjects = new Set(result.pages[0]?.groups.map(g => g.value));
+    for (const part of extra) {
+      if (part.parent === page.id) {
+        // The root query already counts every direct peer, including unloaded ones.
+        for (const n of part.nodes) if (!rootSubjects.has(subjectKey(n))) addEntity(n,1,page.id);
+      }
+      for (const e of part.edges) allEdges.set(edgeKey(e),e);
+    }
+    for (const anchor of explored.keys()) {
+      const parent = nodes.find(n => n.id === anchor);
+      if (parent) branch(JSON.stringify([anchor]),anchor,anchor,parent.depth+1);
     }
     for (const e of query.data?.pages[0]?.edges ?? []) allEdges.set(edgeKey(e),e);
     const visible = seen;
@@ -168,15 +184,15 @@ function Related({ domain, page, config }: { domain: string; page: Body; config?
       }
     }
     return { nodes, edges, total: nodes.length, rootId: page.id };
-  }, [result.pages,paths,page,expanded,extra,query.data?.pages,subjectTitles]);
+  }, [result.pages,paths,page,expanded,extra,query.data?.pages,subjectTitles,rootKey,explored]);
 
   function toggleGroup(node: ViewNode) {
     if (node.kind === 'group') setExpanded(current => {
       const next = new Set(current);
       if (next.has(node.id)) {
-        const prefix = JSON.parse(node.id) as string[];
+        const prefix = JSON.parse(node.id) as (string | null)[];
         for (const id of current) {
-          const parts = JSON.parse(id) as string[];
+          const parts = JSON.parse(id) as (string | null)[];
           if (prefix.every((v,i)=>parts[i]===v)) next.delete(id);
         }
       } else next.add(node.id);
@@ -192,17 +208,17 @@ function Related({ domain, page, config }: { domain: string; page: Body; config?
     const nodes = (first?.nodes ?? []).slice(0, capacity - 1);
     const ids = new Set([page.id, ...nodes.map(n => n.id)]);
     const edges = (first?.edges ?? []).filter(e => ids.has(e.source) && ids.has(e.target));
-    return entityGraph(page, [{ parent: page.id, nodes, edges }, ...result.pages.filter(p=>!!p).map(p=>({ parent:page.id,nodes:p!.nodes,edges:p!.edges })), ...extra],capacity,subjectTitles);
-  }, [page, query.data?.pages, result.pages, extra, capacity, subjectTitles]);
+    return entityGraph(page, [{ parent: page.id, nodes, edges }, ...result.pages.flatMap((p,i)=>p && JSON.parse(paths[i])[0] === page.id ? [{ parent:page.id,nodes:p.nodes,edges:p.edges }] : []), ...extra],capacity,subjectTitles);
+  }, [page, query.data?.pages, result.pages, paths, extra, capacity, subjectTitles]);
   const grouped = useGroups && (!!result.pages[0] || !result.error);
   const groupingPending = grouped && !result.pages[0];
   const inlineView = grouped ? view : graph.view;
   useEffect(() => {
     if (!groupingPending && selected && !inlineView.nodes.some(n => n.id === selected)) select(page.id);
   }, [groupingPending, inlineView, selected, page.id]);
-  const memberKey = selected && expanded.has(selected) ? selected : '[]';
+  const memberKey = selected && expanded.has(selected) ? selected : selected && explored.has(selected) ? JSON.stringify([selected]) : rootKey;
   const members = result.pages[paths.indexOf(memberKey)];
-  const more = members && members.nodes.length < (members.total ?? 0) && graph.records.size < capacity ?
+  const more = members && members.nodes.length < (members.total ?? 0) && (JSON.parse(memberKey)[0] !== page.id || graph.records.size < capacity) ?
     { label: '继续显示成员 '+members.nodes.length+' / '+members.total, load:()=>setLimits(prev=>({...prev,[memberKey]:(prev[memberKey] ?? 1)+1})) } : undefined;
   const selectedNode = selected ? inlineView.nodes.find(n => n.id === selected) : undefined;
   // Draw once the first batch of neighbours is in: drawing the root alone and then adding the rest
@@ -235,7 +251,7 @@ function Related({ domain, page, config }: { domain: string; page: Body; config?
     <dialog ref={modal} aria-label="关联图谱" className="knowledge-graph-dialog" onClose={() => enlarge(false)}>
       {enlarged && <LocalGraphExplorer colors={colors} domain={domain} page={page} graph={graph} config={config} groupedView={view}
         key={generation} reset={reset} prefs={prefs} moreGroups={more}
-        hierarchy={hierarchy} changeHierarchy={changeHierarchy} groupingPending={groupingPending} groupingError={result.error}
+        groupingPending={groupingPending} groupingError={result.error}
         selection={selected} select={select} grouped={grouped} setGrouped={setGrouped} setExtra={setExtra} toggleGroup={toggleGroup} close={() => modal.current?.close()} />}
     </dialog>
     {count > 0 && <section className="backlinks">

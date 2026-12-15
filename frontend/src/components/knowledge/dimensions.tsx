@@ -36,8 +36,8 @@ function availableNeighbors(source: string, pages: NeighborPage[], subjectTitles
   };
 }
 
-function ScopeGraph({ data, domain, contextId, path, matchFirstAny, title, global, expandedOnly, externalOpen, onDismiss }: {
-  title: string; global?: boolean; expandedOnly?: boolean; externalOpen?: boolean; onDismiss?: () => void;
+function ScopeGraph({ data, domain, contextId, path, matchFirstAny, title, expandedOnly, externalOpen, onDismiss }: {
+  title: string; expandedOnly?: boolean; externalOpen?: boolean; onDismiss?: () => void;
   data: ScopeGraphResponse; domain: string; contextId: string; path: DimensionPath; matchFirstAny: boolean;
 }) {
   const { colors, titles: subjectTitles } = useSubjectCatalog(domain);
@@ -90,7 +90,7 @@ function ScopeGraph({ data, domain, contextId, path, matchFirstAny, title, globa
             ? { role: 'subject-group' as const, subject: subject!, value: subject! }
             : { role: 'dimension-group' as const, subject, dimension: group.field, dimensionLabel: group.field, value: n.title }
           : { role: 'entity' as const, subject: subjectTitle(n, subjectTitles), value: n.title };
-        nodes.set(id, { id, subjectGroup: group?.subject, label: labelInfo.value, labelInfo,
+        nodes.set(id, { id, subjectGroup: group?.subject, label: labelInfo.value, labelInfo, dimensionHint: n.dimension_hint,
           kind: group ? 'group' : 'entity', count: group?.count, parentId, depth, expanded: !!expanded[id],
           entity: group ? undefined : { id, label: n.title, type: subjectKey(n), typeLabel: subjectTitle(n, subjectTitles), properties: {} } });
         if (parentId) {
@@ -118,7 +118,7 @@ function ScopeGraph({ data, domain, contextId, path, matchFirstAny, title, globa
   const selectedNode = view.nodes.find(n => n.id === selected);
   const selectedEntity = selectedNode?.kind === 'entity' ? selectedNode : undefined;
   const neighborOptions = neighborsQuery(domain, selectedEntity?.id ?? '');
-  const neighbors = useInfiniteQuery({ ...neighborOptions, enabled: !!global && large && !!selectedEntity });
+  const neighbors = useInfiniteQuery({ ...neighborOptions, enabled: large && !!selectedEntity });
   const pages = neighbors.data?.pages ?? EMPTY_NEIGHBOR_PAGES;
   const nextNeighbors = useMemo(() => selectedEntity && takeScopeBatch(view, availableNeighbors(selectedEntity.id, pages, subjectTitles), batchSize, NODE_LIMIT),
     [batchSize, pages, selectedEntity, subjectTitles, view]);
@@ -243,13 +243,13 @@ function ScopeGraph({ data, domain, contextId, path, matchFirstAny, title, globa
   const actions = selectedNode && <div className="local-graph-actions">
     {toggleButton}
     {more}
-    {global && selectedEntity && <>
+    {selectedEntity && <>
       <button disabled={busy || neighbors.isFetching || !(nextNeighbors?.nodes.length || (!atLimit && neighbors.hasNextPage))}
         onClick={() => void explore()}>{exploring ? '正在探索…' : '探索更多'}</button>
       {neighbors.isError && !neighbors.data && <button onClick={() => void neighbors.refetch()}>重试</button>}
     </>}
     <Link domain={domain} to={nodeAddress(selectedNode)}>打开详情</Link>
-    {global && selectedEntity && <small>已载入 {directPeers.size} / {pages[0]?.total ?? '…'}</small>}
+    {selectedEntity && <small>已载入 {directPeers.size} / {pages[0]?.total ?? '…'}</small>}
     {selectedSubgraph && <small>已展开 {visibleMembers} / {selectedSubgraph.nodes.length}</small>}
   </div>;
   return <>
@@ -314,7 +314,7 @@ export function FolderScopeGraph({ domain, folderId, global = false, expandedOnl
   }
   if (!query.data) return null;
   const graph = <ScopeGraph title={global ? '全局图谱' : folderTitle + '的范围图谱'}
-    {...{ global, expandedOnly, externalOpen, onDismiss }} key={JSON.stringify([domain, folderId, orders])}
+    {...{ expandedOnly, externalOpen, onDismiss }} key={JSON.stringify([domain, folderId, orders])}
     data={query.data} domain={domain} contextId={JSON.stringify([domain, folderId, orders])} path={[]} matchFirstAny={false} />;
   if (expandedOnly) return graph;
   return <section aria-label="范围图谱" className="folder-scope-graph">

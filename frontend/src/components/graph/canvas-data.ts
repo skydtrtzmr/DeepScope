@@ -2,7 +2,7 @@ import type { GraphData } from '@antv/g6';
 import type { DisplaySettings } from '@/types/graph';
 import type { Projection } from '@/types/graph-view';
 import { getNodeColor } from '@/lib/graph-color';
-import { formatCanvasNodeLabel, nodeLabelInfo } from '@/lib/graph-label';
+import { formatCanvasDimension, formatCanvasNodeLabel, nodeLabelInfo } from '@/lib/graph-label';
 
 type Point = { x: number; y: number };
 function groupBy<T>(items: T[], key: (item: T) => string | undefined) {
@@ -18,7 +18,7 @@ function groupBy<T>(items: T[], key: (item: T) => string | undefined) {
 
 export function canvasData(view: Projection, positions: Map<string, Point>, center: Point,
   colors: Map<string, string>, states: Record<string, string[]>, layout: 'force' | 'hierarchy',
-  display?: Partial<DisplaySettings>, bounds?: { left: number; right: number; top: number; bottom: number }, dark = false): GraphData {
+  display?: Partial<DisplaySettings>, bounds?: { left: number; right: number; top: number; bottom: number }, dark = false, labelSize = 11): GraphData {
   const siblings = groupBy(view.nodes, node => node.parentId);
   const angles = new Map<string, number>();
   for (const family of siblings.values()) {
@@ -55,6 +55,7 @@ export function canvasData(view: Projection, positions: Map<string, Point>, cent
     const groupColor = /(?:^|：)未分类$/.test(groupValue) ? '#64748b' : getNodeColor(groupValue);
     const fill = group ? groupColor + '38' : colors.get(category ?? '') ?? getNodeColor(category);
     const labelText = formatCanvasNodeLabel(node, display?.showCategoryLabel === true || group);
+    const dimension = formatCanvasDimension(node);
     const groupLabelStyle = group ? {
       // Keep the graph labels light: emphasis comes from type hierarchy, not a card-like border.
       labelFontWeight: node.subjectGroup ? 700 : 500,
@@ -69,6 +70,16 @@ export function canvasData(view: Projection, positions: Map<string, Point>, cent
       id: node.id, states: states[node.id],
       data: { label: labelText },
       style: { ...position, labelFontWeight: 400, labelWordWrap: true, labelMaxWidth: 180, labelMaxLines: 3, ...groupLabelStyle,
+        ...(dimension ? {
+          labelMaxLines: 1, labelLineHeight: labelSize + 3,
+          badges: [{
+            text: dimension, placement: 'bottom' as const, offsetY: labelText ? labelSize + 7 : 3,
+            textBaseline: 'top' as const, fontSize: Math.max(10, labelSize - 2), fontWeight: 400,
+            fill: dark ? '#b2c2d6' : '#596e84', backgroundFill: dark ? '#172230' : '#ffffff',
+            backgroundOpacity: 0.82, backgroundRadius: 3, padding: [1, 3],
+            wordWrap: true, wordWrapWidth: 180, maxLines: 2,
+          }],
+        } : {}),
         size: group ? Math.max(52 - tier * 6, String(node.count ?? 0).length * 10 + 12) : node.style?.radius ?? size,
         ...(group ? { iconText: String(node.count ?? node.memberIds?.length ?? ''), iconFill: dark ? '#eef4fb' : '#23374b', iconFontSize: 15, iconFontWeight: 600 } : {}), fill: node.style?.fill ?? fill,
         stroke: node.style?.stroke ?? (group ? groupColor : '#334155'),

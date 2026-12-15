@@ -17,6 +17,7 @@ export interface ViewNode {
   id: string; label: string; kind: 'anchor' | 'scope' | 'group' | 'entity';
   style?: NodeStyle; subjectGroup?: boolean;
   labelInfo?: NodeLabelInfo;
+  dimensionHint?: { field: string; value: string };
   entity?: Entity; count?: number; shown?: number; expanded?: boolean;
   parentId?: string; depth: number; memberIds?: string[];
 }

@@ -15,15 +15,12 @@ import { getNodeColor } from '@/lib/graph-color';
 import type { Projection, ViewNode } from '@/types/graph-view';
 import { address, navigate, subjectKey, neighborsQuery, pageQuery, Link, type NeighborNode } from './util';
 
-export type LocalGraphHierarchy = 'compact' | 'full';
-
 export const LOCAL_GRAPH_NODE_LABEL_FONT_SIZE = 14;
 
-export function LocalGraphExplorer({ domain, page, graph, config, groupedView, grouped, setGrouped, selection, select, setExtra, toggleGroup, moreGroups, reset, prefs, close, colors, hierarchy, changeHierarchy, groupingPending, groupingError }: {
+export function LocalGraphExplorer({ domain, page, graph, config, groupedView, grouped, setGrouped, selection, select, setExtra, toggleGroup, moreGroups, reset, prefs, close, colors, groupingPending, groupingError }: {
   colors: Map<string, string>; domain: string; page: NeighborNode; graph: ReturnType<typeof entityGraph>; config?: GraphSettings; groupedView: Projection;
   reset: () => void; prefs?: {depth:number;neighbors:number;layers:number;breadth:number;batch:number;tracking:boolean};
   moreGroups?: { label: string; load: () => void };
-  hierarchy: LocalGraphHierarchy; changeHierarchy: (value: LocalGraphHierarchy) => void;
   groupingPending: boolean; groupingError?: string;
   grouped: boolean; setGrouped: (value: boolean) => void; selection: string | null; select: (id: string | null) => void;
   setExtra: React.Dispatch<React.SetStateAction<Batch[]>>; toggleGroup: (node: ViewNode) => void; close: () => void;
@@ -91,7 +88,7 @@ export function LocalGraphExplorer({ domain, page, graph, config, groupedView, g
       const nodes = pages.flatMap(p => p.nodes).filter(n => !knownPeers.has(n.id)).slice(0, Math.min(batchSize, capacity - graph.records.size));
       const ids = new Set(nodes.map(n => n.id));
       const edges = pages.flatMap(p => p.edges).filter(e => ids.has(e.source) || ids.has(e.target));
-      if (nodes.length) setExtra(prev => [...prev, { parent: target.id, nodes, edges }]);
+      if (nodes.length) setExtra(prev => [...prev, { parent: target.id, nodes: nodes.filter(n => !graph.records.has(n.id)), edges }]);
     } catch (error) {
       if (active.current) setExpandMessage((error as Error).message);
     } finally {
@@ -123,16 +120,6 @@ export function LocalGraphExplorer({ domain, page, graph, config, groupedView, g
       <label><input type="checkbox" checked={grouped} disabled={!!groupingError} onChange={e => { const next = e.target.checked ? groupedView : graph.view;
         setGrouped(e.target.checked);
         if (selection && !next.nodes.some(n => n.id === selection)) select(page.id); }} />按维度聚合</label>
-      <label>聚合层级
-        <select value={hierarchy} disabled={!grouped} onChange={e => {
-          changeHierarchy(e.target.value === 'full' ? 'full' : 'compact');
-          setHover(null);
-          setExpandMessage('');
-        }}>
-          <option value="compact">精简层级</option>
-          <option value="full">完整层级</option>
-        </select>
-      </label>
       <button onClick={reset}>重置图谱</button>
       <button disabled={groupingPending || !previousSelection} onClick={() => {
         if (!previousSelection) return;

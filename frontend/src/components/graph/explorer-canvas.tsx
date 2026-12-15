@@ -172,7 +172,7 @@ export function ExplorerCanvas({ view, contextId, selectedId, onClear, onSelect,
       const [left, top] = incremental ? instance.getCanvasByViewport([mx, my]) : [0, 0];
       const [right, bottom] = incremental ? instance.getCanvasByViewport([host.clientWidth - mx, host.clientHeight - my]) : [0, 0];
       instance.setData(canvasData(view, positions, center, colors, statesAtRender, layout, display,
-        incremental ? { left, right, top, bottom } : undefined, dark));
+        incremental ? { left, right, top, bottom } : undefined, dark, nodeLabelFontSize));
       // G6 render starts entry/exit animation and force layout together. Do not await
       // its completion here: the next interaction must be free to interrupt the layout.
       instance.once('afterdraw', () => {
