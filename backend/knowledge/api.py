@@ -837,7 +837,8 @@ class DirectoryChange(BaseModel):
 
 
 def directory_options(db, domain):
-    hidden_folders = load_settings().hidden_folders.get(domain, [])
+    paths = load_settings().hidden_folders
+    hidden_folders = list(dict.fromkeys([*paths.get("*", []), *paths.get(domain, [])]))
     if db is None:
         return {"orders": {}, "show_files": True, "threshold": 10, "hidden_folders": hidden_folders}
     row = db.execute("SELECT show_files,related_expansion_threshold FROM kb_domain_config WHERE domain=?",

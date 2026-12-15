@@ -2,6 +2,20 @@
 
 解压到可写目录，在该目录打开终端。默认访问 http://localhost:9766/ 。新安装没有业务数据，首页显示空知识库是正常的。
 
+## 配置文件
+
+首次部署时把 `config.example.json` 复制为 `config.json`，再按环境调整。升级时保留原有配置。
+
+```powershell
+if (-not (Test-Path ./config.json)) { Copy-Item ./config.example.json ./config.json }
+```
+
+Linux / macOS：
+
+```sh
+test -e ./config.json || cp ./config.example.json ./config.json
+```
+
 ## Python
 
 建议使用 Python 3.12 和 pip。首次安装需联网，在解压目录创建独立环境，避免写入系统 Python 目录。无需管理员权限。
@@ -46,10 +60,11 @@ python3 -m venv .venv
 
 ## 隐藏文件夹
 
-在服务端 `config.json` 的 `hidden_folders` 中按业务域指定目录。例如，隐藏 `demo-new` 下的 `/附件` 和 `/资料/归档`：
+在服务端 `config.json` 的 `hidden_folders` 中指定要隐藏的目录。`"*"` 对所有业务域生效，与各域单独配置的路径合并。例如，所有业务域隐藏 `/Assets`，`demo-new` 额外隐藏 `/附件` 和 `/资料/归档`：
 
 ```json
 "hidden_folders": {
+  "*": ["/Assets"],
   "demo-new": ["/附件", "/资料/归档"]
 }
 ```

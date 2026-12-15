@@ -78,7 +78,7 @@ cd ..
 | `deepscope-runtime-py312-v1.tar` | 已安装 Python 和全部运行依赖的镜像 |
 | `backend/knowledge/` 整个目录 | 后端 Python 服务 |
 | `frontend/dist/` 整个目录 | 前端构建产物 |
-| `config.json` | 配置文件 |
+| `config.example.json` | 配置模板。首次部署复制为 `config.json`，升级时保留现有配置 |
 | `data/` | （可选）迁移原有 SQLite 数据库|
 | `input/` | （可选）迁移原有 Markdown 文件|
 | `attachments/` | （可选）迁移原有附件 |
@@ -110,6 +110,13 @@ sudo docker image inspect deepscope-runtime:py312-v1 --format '{{.Os}}/{{.Archit
 ```
 
 最后一条应输出 `linux/amd64`。
+
+首次部署在宿主机复制模板，已有配置会保留。
+
+```sh
+cd /opt/DeepScope
+test -e ./config.json || cp ./config.example.json ./config.json
+```
 
 检查宿主机 `/opt/DeepScope/config.json`，本文挂载命令使用以下相对路径：
 

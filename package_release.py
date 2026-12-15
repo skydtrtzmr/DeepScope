@@ -8,6 +8,8 @@ import subprocess
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile, ZIP_DEFLATED
 
+from backend.knowledge.config import validate_config_example
+
 ROOT = Path(__file__).resolve().parent
 FRONTEND = ROOT / "frontend"
 DIST = FRONTEND / "dist"
@@ -26,7 +28,7 @@ def release_files():
         "deploy/docker/runtime.Dockerfile", "deploy/docker/runtime.Dockerfile.dockerignore",
     ):
         yield ROOT / name, name
-    yield ROOT / "config.example.json", "config.json"
+    yield ROOT / "config.example.json", "config.example.json"
     for module in MODULES:
         name = f"backend/knowledge/{module}.py"
         yield ROOT / name, name
@@ -47,6 +49,7 @@ def main():
     parser.add_argument("--skip-build", action="store_true", help="Reuse frontend/dist")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "release")
     args = parser.parse_args()
+    validate_config_example(ROOT / "config.example.json")
     if not args.skip_build:
         npm = shutil.which("npm.cmd") or shutil.which("npm")
         if not npm:

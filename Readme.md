@@ -41,7 +41,7 @@ DeepScope 用一套通用前端同时支持 **Markdown 知识库服务**和**旧
 | 安装包 | `python package_release.py` | `release/DeepScope.zip` |
 | 源码包 | `python package_source.py` | `release/DeepScope-source.zip` |
 
-构建安装包需要 Python 3.12 和 Node.js 22.12+。首次执行 `npm --prefix frontend ci` 安装依赖。发布脚本默认构建前端，已有构建产物时可加 `--skip-build`。配置来自 `config.example.json` 和 `frontend/public/app-config.json`。
+构建安装包需要 Python 3.12 和 Node.js 22.12+。首次执行 `npm --prefix frontend ci` 安装依赖。发布脚本默认构建前端，已有构建产物时可加 `--skip-build`。安装包和源码包都保留 `config.example.json` 的文件名。首次部署复制为 `config.json` 后按环境调整。升级时保留服务器原有的 `config.json`，对照模板补充新字段。打包前会检查模板字段是否与后端配置模型一致。
 
 源码包包含代码、测试、示例和重新发布所需的文件，排除依赖目录、构建产物、实际数据和本机 `config.json`。
 
@@ -370,7 +370,7 @@ sudo systemctl stop deepscope.service
 
 主库的配置分为 `kb_domain_config`（业务域设置）、`kb_subject_config`（文件夹主体设置）和 `kb_dimension_config`（主体的聚合与属性字段明细）。根目录也是文件夹主体。首次以新版启动时，旧配置表会在同一事务内迁移。升级前可按上文的迁移方法备份 `data/`。原有配置接口仍可使用，其中域接口的 `aggregation.default` 映射到根目录主体。需要直接维护根目录时，可用 `/api/domain/{domain}/_folder/`。
 
-修改业务域名称使用 `PUT /api/domain/{domain}`。请求字段为 `page_title`，也接受 U3 使用的 `pageTitle`。两个字段同时提交时值须一致，否则返回 HTTP 422。响应继续返回 `domain_info.page_title`。
+新增或修改业务域名称时使用 `page_title`。接口也接受 `pageTitle` 或 U3 的 `{"config":{"pageTitle":"名称"}}`。同时提交多个名称时值须一致，否则返回 HTTP 422。响应返回 `domain_info.page_title`。旧请求的 `layout` 字段目前无对应配置。
 
 
 通过独立地址 `/deepscope/index.html?knowledge-config=` 访问配置工作台。它提供只读的主体列表和主从详情。列表包含根目录和已配置的目录主体。详情显示本级主体、聚合与属性字段，以及继承来源。工作台使用 `GET /api/knowledge/config/subjects?domain=<域>` 和 `GET /api/knowledge/config/subjects/detail?domain=<域>&folder=<目录>`。

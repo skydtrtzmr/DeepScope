@@ -1,5 +1,5 @@
 """Deployment settings shared by the DeepScope Markdown CLI and HTTP service."""
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 import json
 import os
 from pathlib import Path
@@ -44,8 +44,25 @@ def read_hidden_folders(mapping):
     return result
 
 
-def load_settings():
-    config_path = Path(os.environ.get("DEEPSCOPE_CONFIG", PROJECT / "config.json")).resolve()
+def validate_config_example(path):
+    example = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(example, dict):
+        raise ValueError("config.example.json must contain an object")
+    expected = {item.name for item in fields(Settings)} - {"host", "port"} | {"listen_addr"}
+    actual = {key for key in example if not key.startswith("_")}
+    if actual != expected:
+        raise ValueError(
+            f"Update config.example.json: missing {sorted(expected - actual)}, "
+            f"unexpected {sorted(actual - expected)}"
+        )
+    attachment_keys = {item.name for item in fields(AttachmentSettings)}
+    if not isinstance(example["attachments"], dict) or example["attachments"].keys() != attachment_keys:
+        raise ValueError("Update the attachments example in config.example.json")
+    load_settings(path)
+
+
+def load_settings(config_path=None):
+    config_path = Path(config_path or os.environ.get("DEEPSCOPE_CONFIG", PROJECT / "config.json")).resolve()
     settings = json.loads(config_path.read_text(encoding="utf-8-sig"))
     if not isinstance(settings, dict):
         raise ValueError("DeepScope config.json must contain an object")

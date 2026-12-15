@@ -5,6 +5,8 @@ from stat import FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_REPARSE_POINT
 from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from backend.knowledge.config import validate_config_example
+
 ROOT = Path(__file__).resolve().parent
 
 # Keep the inputs needed to rebuild the installation ZIP, including in-app help.
@@ -66,6 +68,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, default=ROOT / "release")
     output = parser.parse_args().output_dir.resolve() / "DeepScope-source.zip"
+    validate_config_example(ROOT / "config.example.json")
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output.parent) as stage:
         temp = Path(stage) / output.name
