@@ -1,15 +1,19 @@
 """Standalone Markdown knowledge service."""
 from contextlib import asynccontextmanager
+from pathlib import Path
+from urllib.parse import urlencode
 
+from anyio import to_thread
 from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import api, builds, config_workbench, configuration, folders
 from .publication import publish
 from .attachments import attachment_router
 from .config import load_settings
-from .storage import REGISTERED, connection, initialize, require_domain, valid_domain
+from .storage import REGISTERED, connection, current_publication, initialize, require_domain, valid_domain
 
 
 @asynccontextmanager
@@ -105,9 +109,33 @@ def knowledge_home(request: Request):
     return RedirectResponse(settings.frontend_home_path)
 
 
+def published_domain(domain: str) -> bool:
+    with connection() as db:
+        return current_publication(db, domain) is not None
+
+
+class RootFiles(StaticFiles):
+    """Resolve old Quartz domain home links only after normal static lookup."""
+
+    async def get_response(self, path, scope):
+        try:
+            return await super().get_response(path, scope)
+        except StarletteHTTPException as error:
+            if error.status_code != 404:
+                raise
+            # StaticFiles normalizes /domain and /domain/ to the same path.
+            parts = Path(path).parts
+            if not (len(parts) == 1 or (len(parts) == 2 and parts[1] == "index.html")):
+                raise
+            domain = parts[0]
+            if not valid_domain(domain) or not await to_thread.run_sync(published_domain, domain):
+                raise
+        return RedirectResponse("/deepscope/index.html?" + urlencode({"knowledge": domain}))
+
+
 frontend = settings.frontend_dir
 if frontend.is_dir():
     static = StaticFiles(directory=frontend, html=True)
     app.mount("/deepscope", static, name="deepscope")
     # Register last so the API and the knowledge homepage take precedence.
-    app.mount("/", static, name="graph")
+    app.mount("/", RootFiles(directory=frontend, html=True), name="graph")

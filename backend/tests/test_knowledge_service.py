@@ -26,6 +26,30 @@ def knowledge_client(tmp_path, monkeypatch):
         yield client, input_dir
 
 
+def test_quartz_domain_home_links(knowledge_client, tmp_path):
+    from fastapi import FastAPI
+    from knowledge.app import RootFiles
+
+    client, _ = knowledge_client
+    static = tmp_path / "static"
+    static.mkdir()
+    (static / "index.html").write_text("home", encoding="utf8")
+    with storage.connection() as db:
+        db.execute("INSERT INTO publications(domain, revision) VALUES ('wte-train', 'wte-train.sqlite')")
+    # This also exercises source checkouts without a built frontend.
+    test_app = FastAPI()
+    test_app.mount("/", RootFiles(directory=static, html=True))
+    with TestClient(test_app) as site:
+        for url in ("/wte-train", "/wte-train/", "/wte-train/index.html?user=test&pwd=test"):
+            response = site.get(url, follow_redirects=False)
+            assert response.status_code == 307
+            assert response.headers["location"] == "/deepscope/index.html?knowledge=wte-train"
+        for url in ("/unknown/", "/wte-train/article.html", "/wte-train/folder/"):
+            assert site.get(url, follow_redirects=False).status_code == 404
+        assert site.get("/index.html").text == "home"
+    assert client.get("/api/knowledge/domains").json() == ["wte-train"]
+
+
 def test_configuration_and_atomic_publication(tmp_path, knowledge_client):
     client, _ = knowledge_client
     source = tmp_path / "input.sqlite"
