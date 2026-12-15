@@ -1,36 +1,60 @@
-import { useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { base, read } from './util';
+import { createContext, useContext, useState } from 'react';
 
-type Preferences = { depth: number; neighbors: number; layers: number; breadth: number; batch: number; tracking: boolean };
-export function useGraphPreferences(domain: string) {
-  return useQuery({ queryKey: ['graph-preferences', domain], staleTime: Infinity,
-    queryFn: ({signal}) => read<Preferences>(base + '/' + encodeURIComponent(domain) + '/graph-settings', signal) });
-}
-export function GraphPreferencesPanel({domain}: {domain:string}) {
-  const query = useGraphPreferences(domain);
-  const client = useQueryClient();
-  const [draft, edit] = useState<Preferences>();
-  const [saving, busy] = useState(false);
-  const [message, report] = useState('');
-  const value = draft ?? query.data;
-  if (!value) return <p>{query.error?.message ?? '正在读取图谱参数…'}</p>;
-  async function save() {
-    busy(true);
+type Preferences = {
+  depth: number; neighbors: number; layers: number; breadth: number; batch: number; tracking: boolean;
+  orders?: Record<string, string[]>; showFiles?: boolean; threshold?: number;
+};
+const defaults: Preferences = { depth: 2, neighbors: 99, layers: 3, breadth: 5, batch: 5, tracking: true };
+
+export function useBrowserPreferences(domain: string) {
+  const key = `knowledge-graph-preferences:${domain}`;
+  const [data, setData] = useState<Preferences>(() => {
+    try { return { ...defaults, ...JSON.parse(localStorage.getItem(key) || '{}') }; }
+    catch { return defaults; }
+  });
+  const [temporary, setTemporary] = useState(false);
+  function update(patch: Partial<Preferences>) {
+    const next = { ...data, ...patch };
+    setData(next);
     try {
-      const response = await fetch(base + '/' + encodeURIComponent(domain) + '/graph-settings', {
-        method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(draft) });
-      if (!response.ok) throw new Error('保存失败，请检查参数');
-      client.setQueryData(['graph-preferences', domain], await response.json());
-      edit(undefined); report('已保存到本业务域');
-    } catch(e) { report((e as Error).message); } finally { busy(false); }
+      localStorage.setItem(key, JSON.stringify(next));
+      setTemporary(false);
+    } catch { setTemporary(true); }
   }
-  const fields = [['batch','每批成员或直接关联数',1,10],
+  return { data, update, temporary };
+}
+
+export const GraphPreferences = createContext<ReturnType<typeof useBrowserPreferences> | null>(null);
+export function useGraphPreferences() {
+  const prefs = useContext(GraphPreferences);
+  if (!prefs) throw new Error('缺少图谱偏好设置');
+  return prefs;
+}
+
+export function PreferenceNumber({ label, value, min, max, change }: {
+  label: string; value: number; min: number; max?: number; change: (value: number) => void;
+}) {
+  const [draft, setDraft] = useState<string>();
+  return <label className="preference-number">{label}
+    <input type="number" min={min} max={max} step={1} inputMode="numeric" value={draft ?? value}
+      onChange={e => {
+        const { value: text, valueAsNumber: n, validity } = e.currentTarget;
+        setDraft(text);
+        if (validity.valid && Number.isSafeInteger(n)) change(n);
+      }}
+      onBlur={() => setDraft(undefined)} />
+  </label>;
+}
+
+export function GraphPreferencesPanel() {
+  const { data, update } = useGraphPreferences();
+  const fields = [['batch','每批加载数量',1,10],
     ['depth','高亮深度（跳）',0,3],['neighbors','每个实体的高亮邻居数',0,99]] as const;
-  return <fieldset disabled={saving} className="graph-domain-settings"><legend>图谱探索</legend>
-    {fields.map(([key,label,min,max]) => <label key={key}>{label}<input type="number" min={min} max={max} value={value[key]}
-      onChange={e=>edit({...value,[key]:Math.min(max,Math.max(min,Math.floor(Number(e.target.value))))})}/></label>)}
-    <label>跟踪选中节点<input type="checkbox" checked={value.tracking} onChange={e=>edit({...value,tracking:e.target.checked})}/></label>
-    <button disabled={!draft} onClick={save}>保存到本业务域</button><small role="status">{message}</small>
-  </fieldset>;
+  return <section className="knowledge-preference-section">
+    <strong>图谱探索</strong>
+    {fields.map(([key,label,min,max]) => <PreferenceNumber key={key} label={label} min={min} max={max}
+      value={data[key]} change={value => update({ [key]: value })} />)}
+    <label className="preference-check"><input type="checkbox" checked={data.tracking}
+      onChange={e => update({tracking:e.target.checked})} />跟踪选中节点</label>
+  </section>;
 }

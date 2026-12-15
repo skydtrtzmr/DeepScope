@@ -68,7 +68,7 @@ function Related({ domain, page, config }: { domain: string; page: Body; config?
   const [extra, setExtra] = useState<Batch[]>([]);
   const [generation, resetGeneration] = useState(0);
   const [limits, setLimits] = useState<Record<string,number>>({});
-  const prefs = useGraphPreferences(domain).data;
+  const prefs = useGraphPreferences().data;
   const batch = prefs?.batch ?? 5;
   function reset() {
     select(null); setExpanded(new Set()); setExtra([]); setLimits({}); setGrouped(true); resetGeneration(n=>n+1);

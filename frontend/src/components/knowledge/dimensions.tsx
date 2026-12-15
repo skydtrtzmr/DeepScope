@@ -55,7 +55,7 @@ function ScopeGraph({ data, domain, contextId, path, matchFirstAny, title, expan
   useEffect(() => { if (externalOpen) setLarge(true); }, [externalOpen]);
   useEffect(() => { if (large) dialog.current?.showModal(); }, [large]);
   const orders = useAggregationOrders();
-  const preferences = useGraphPreferences(domain);
+  const preferences = useGraphPreferences();
   const batchSize = preferences.data?.batch ?? 5;
   type Branch = { folder: string; path: DimensionPath; parentId?: string };
   const [expanded, setExpanded] = useState<Record<string, Branch & { limit: number }>>({});
@@ -125,7 +125,7 @@ function ScopeGraph({ data, domain, contextId, path, matchFirstAny, title, expan
   const remainingSlots = NODE_LIMIT - view.nodes.length;
   const atLimit = remainingSlots === 0;
   const nextBatchSize = Math.min(batchSize, remainingSlots);
-  const busy = exploring || preferences.isPending || children.pending;
+  const busy = exploring || children.pending;
   const expansionDisabled = atLimit || busy;
   function stopExploring() {
     exploration.current = null;

@@ -1,16 +1,16 @@
-import { GraphPreferencesPanel } from './graph-preferences';
-import { createContext, useContext, useEffect, useRef, useMemo, useState, type ReactNode } from 'react';
+import { GraphPreferences, GraphPreferencesPanel, PreferenceNumber, useBrowserPreferences, useGraphPreferences } from './graph-preferences';
+import { createContext, useContext, useEffect, useRef, useMemo, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, SlidersHorizontal } from 'lucide-react';
-import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { buildCategoryColorMap } from '@/lib/graph-color';
 import { base, read, dimensionsQuery, useChildren, useFolderTitle } from './util';
 
-const DEFAULT_EXPANSION_THRESHOLD = '10';
+const DEFAULT_EXPANSION_THRESHOLD = 10;
 
 type DirectoryOptions = { orders: Record<string, string[]>; show_files: boolean; threshold: number; hidden_folders: string[] };
 type PreferencesValue = {
-  relatedThreshold: string;
-  setRelatedThreshold: (value: string) => void;
+  relatedThreshold: number;
+  setRelatedThreshold: (value: number) => void;
   showFiles: boolean;
   setShowFiles: (show: boolean) => void;
   hiddenFolders: ReadonlySet<string> | undefined;
@@ -25,40 +25,32 @@ const Preferences = createContext<PreferencesValue>({
 });
 
 export function AggregationPreferences({ domain, children }: { domain: string; children: ReactNode }) {
-  const client = useQueryClient();
-  const queryKey = ['directory-settings',domain];
-  const url = base+'/'+encodeURIComponent(domain)+'/directory-settings';
-  const query = useQuery({queryKey, queryFn:({signal})=>read<DirectoryOptions>(url,signal), staleTime:Infinity});
-  const change = useMutation({ scope:{id:url}, mutationFn:async (patch:object) => {
-    const response = await fetch(url,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(patch)});
-    if (!response.ok) {
-      const error = await response.json().catch(() => null);
-      throw new Error(typeof error?.detail === 'string' ? error.detail : '目录设置保存失败');
-    }
-    return await response.json() as DirectoryOptions;
-  },onSuccess:options=>client.setQueryData(queryKey,options)});
-  const [editingThreshold, editThreshold] = useState<string>();
-  const relatedThreshold = editingThreshold ?? String(query.data?.threshold ?? DEFAULT_EXPANSION_THRESHOLD);
-  function setRelatedThreshold(value:string) {
-    editThreshold(value);
-    if(value!=='') change.mutate({threshold:Number(value)},{onSuccess:()=>editThreshold(undefined)});
+  const prefs = useBrowserPreferences(domain);
+  const { data: local, update } = prefs;
+  const directoryQuery = useQuery({ queryKey: ['directory-settings', domain], queryFn: ({signal}) => read<DirectoryOptions>(base+'/'+encodeURIComponent(domain)+'/directory-settings', signal), staleTime: Infinity });
+  const relatedThreshold = local.threshold ?? directoryQuery.data?.threshold ?? DEFAULT_EXPANSION_THRESHOLD;
+  const setRelatedThreshold = (threshold: number) => update({ threshold });
+  const orders = useMemo(() => ({ ...directoryQuery.data?.orders, ...local.orders }), [directoryQuery.data, local.orders]);
+  function save(scope: string, order?: string[]) {
+    const next = { ...local.orders };
+    if (order === undefined) delete next[scope];
+    else next[scope] = order;
+    update({ orders: next });
   }
-  const save = (scope:string,order?:string[])=>change.mutate({scope,order:order ?? null});
-  const setShowFiles = (value:boolean)=>change.mutate({show_files:value});
-  const hiddenFolders = useMemo(() => query.isPending ? undefined : new Set(query.data?.hidden_folders),
-    [query.isPending, query.data?.hidden_folders]);
-  return <Preferences.Provider value={{
-    orders:query.data?.orders ?? {},save,showFiles:query.data?.show_files ?? true,setShowFiles,relatedThreshold,
+  const setShowFiles = (value:boolean)=>update({showFiles:value});
+  const hiddenFolders = useMemo(() => directoryQuery.isPending ? undefined : new Set(directoryQuery.data?.hidden_folders), [directoryQuery.isPending, directoryQuery.data?.hidden_folders]);
+  return <GraphPreferences.Provider value={prefs}><Preferences.Provider value={{
+    orders,save,showFiles:local.showFiles ?? directoryQuery.data?.show_files ?? true,setShowFiles,relatedThreshold,
     setRelatedThreshold, hiddenFolders,
-    directorySettingsError: query.error ?? change.error,
+    directorySettingsError: directoryQuery.error,
   }}>
     {children}
-  </Preferences.Provider>;
+  </Preferences.Provider></GraphPreferences.Provider>;
 }
 
 export function useRelatedExpansionThreshold() {
   const { relatedThreshold } = useContext(Preferences);
-  return Number(relatedThreshold || DEFAULT_EXPANSION_THRESHOLD);
+  return relatedThreshold;
 }
 
 export function useAggregationOrders() {
@@ -91,6 +83,7 @@ export function useSubjectCatalog(domain: string) {
 }
 
 export function AggregationPanel({ domain, folder }: { domain: string; folder: string }) {
+  const { temporary } = useGraphPreferences();
   const panel = useRef<HTMLDetailsElement>(null);
   const { showFiles, setShowFiles } = useDirectoryVisibility();
   const { relatedThreshold, setRelatedThreshold, directorySettingsError } = useContext(Preferences);
@@ -119,8 +112,13 @@ export function AggregationPanel({ domain, folder }: { domain: string; folder: s
     save(next);
   }
   return <details ref={panel} className="knowledge-aggregation-panel">
-    <summary title="聚合维度"><SlidersHorizontal size={16} aria-hidden="true" /><span className="sr-only">聚合维度</span></summary>
+    <summary title="图谱偏好设置"><SlidersHorizontal size={16} aria-hidden="true" /><span className="sr-only">图谱偏好设置</span></summary>
     <div className="knowledge-aggregation-options">
+      <div className="preference-heading">
+        <strong>图谱偏好设置</strong>
+        <small role="status">{temporary ? '浏览器限制了存储，更改仅在当前页面生效' : '更改即时生效，按业务域保存在当前浏览器'}</small>
+      </div>
+      <section className="knowledge-preference-section">
       <div className="aggregation-panel-title">
         <strong>聚合维度</strong>
         <span title={folderTitle}>{folderTitle}</span>
@@ -128,7 +126,7 @@ export function AggregationPanel({ domain, folder }: { domain: string; folder: s
       {directorySettingsError && <p role="alert">{directorySettingsError.message}</p>}
       {query.error ? <p role="alert">{query.error.message}</p> : query.isPending ? <p>正在加载维度…</p> :
         allowed.length === 0 ? <p>工作台尚未配置可用维度。</p> : <>
-          <p className="aggregation-panel-hint">从上到下按顺序分组</p>
+          <p className="aggregation-panel-hint">仅对当前目录生效，按从上到下的顺序分组</p>
           <div className="aggregation-field-list">
           {[...order, ...allowed.filter(field => !order.includes(field))].map(field => {
             const i = order.indexOf(field);
@@ -146,18 +144,16 @@ export function AggregationPanel({ domain, folder }: { domain: string; folder: s
             <button type="button" onClick={() => save()}>恢复默认</button>
           </div>
         </>}
-      <label className="aggregation-directory-files">
-        <input type="checkbox" checked={showFiles} onChange={e => setShowFiles(e.target.checked)} /> 目录树显示文件
-      </label>
-      <div className="related-expansion-setting">
-        <label htmlFor="related-expansion-threshold">关联页面自动展开阈值</label>
-        <input id="related-expansion-threshold" type="number" min={0} step={1} inputMode="numeric"
-          value={relatedThreshold} aria-describedby="related-expansion-hint"
-          onChange={e => { if (/^\d*$/.test(e.target.value)) setRelatedThreshold(e.target.value); }}
-          onBlur={() => { if (relatedThreshold === '') setRelatedThreshold(DEFAULT_EXPANSION_THRESHOLD); }} />
-        <small id="related-expansion-hint">关联数低于阈值时展开全部分组，0 表示关闭。</small>
-      </div>
-      <GraphPreferencesPanel domain={domain} />
+      </section>
+      <section className="knowledge-preference-section">
+        <strong>目录与关联页面</strong>
+        <label className="preference-check">
+          <input type="checkbox" checked={showFiles} onChange={e => setShowFiles(e.target.checked)} />目录树显示文件
+        </label>
+        <PreferenceNumber label="关联页面自动展开阈值" min={0} value={relatedThreshold} change={setRelatedThreshold} />
+        <small>关联数低于阈值时展开全部分组，0 表示关闭。</small>
+      </section>
+      <GraphPreferencesPanel />
     </div>
   </details>;
 }
