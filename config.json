@@ -11,6 +11,8 @@
   "_数据目录": "Markdown 原稿、数据库和附件目录。相对路径从本配置文件所在目录算起。",
   "input_dir": "./input/",
   "data_dir": "./data/",
+  "_隐藏文件夹": "按业务域配置目录树和目录列表中隐藏的路径。配置示例见知识库启动说明。",
+  "hidden_folders": {},
   "attachments": {
     "directory": "./FileAssets/",
     "url_path": "FileAssets"

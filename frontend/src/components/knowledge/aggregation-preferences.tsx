@@ -14,16 +14,14 @@ type PreferencesValue = {
   showFiles: boolean;
   setShowFiles: (show: boolean) => void;
   hiddenFolders: ReadonlySet<string> | undefined;
-  saveHiddenFolders: (folders: string[], onSuccess: () => void, onError: (error: Error) => void) => void;
-  directorySettingsBusy: boolean;
   directorySettingsError?: Error | null;
   orders: Record<string, string[]>;
   save: (scope: string, order?: string[]) => void;
 };
 const Preferences = createContext<PreferencesValue>({
   relatedThreshold: DEFAULT_EXPANSION_THRESHOLD, setRelatedThreshold: () => {},
-  showFiles: true, setShowFiles: () => {}, hiddenFolders: new Set(), saveHiddenFolders: () => {},
-  directorySettingsBusy: false, orders: {}, save: () => {},
+  showFiles: true, setShowFiles: () => {}, hiddenFolders: new Set(),
+  orders: {}, save: () => {},
 });
 
 export function AggregationPreferences({ domain, children }: { domain: string; children: ReactNode }) {
@@ -49,11 +47,9 @@ export function AggregationPreferences({ domain, children }: { domain: string; c
   const setShowFiles = (value:boolean)=>change.mutate({show_files:value});
   const hiddenFolders = useMemo(() => query.isPending ? undefined : new Set(query.data?.hidden_folders),
     [query.isPending, query.data?.hidden_folders]);
-  const saveHiddenFolders = (folders: string[], onSuccess: () => void, onError: (error: Error) => void) =>
-    change.mutate({hidden_folders: folders}, {onSuccess, onError});
   return <Preferences.Provider value={{
     orders:query.data?.orders ?? {},save,showFiles:query.data?.show_files ?? true,setShowFiles,relatedThreshold,
-    setRelatedThreshold, hiddenFolders, saveHiddenFolders, directorySettingsBusy: query.isPending || change.isPending,
+    setRelatedThreshold, hiddenFolders,
     directorySettingsError: query.error ?? change.error,
   }}>
     {children}
@@ -72,26 +68,6 @@ export function useAggregationOrders() {
 export function useDirectoryVisibility() {
   const { showFiles, setShowFiles, hiddenFolders } = useContext(Preferences);
   return { showFiles, setShowFiles, hiddenFolders };
-}
-
-function HiddenFoldersSetting() {
-  const { hiddenFolders, saveHiddenFolders, directorySettingsBusy } = useContext(Preferences);
-  const [draft, setDraft] = useState<string>();
-  const [error, setError] = useState('');
-  return <div className="hidden-folders-setting">
-    <label htmlFor="knowledge-hidden-folders">隐藏文件夹</label>
-    <textarea id="knowledge-hidden-folders" rows={3} placeholder="/附件"
-      aria-describedby="knowledge-hidden-folders-hint" disabled={directorySettingsBusy}
-      value={draft ?? [...(hiddenFolders ?? [])].join('\n')} onChange={e => { setDraft(e.target.value); setError(''); }} />
-    <small id="knowledge-hidden-folders-hint">每行填写一个相对于业务域根目录的路径。清空并保存可恢复显示。</small>
-    <button type="button" disabled={draft === undefined || directorySettingsBusy} onClick={() => {
-      if (draft === undefined) return;
-      setError('');
-      saveHiddenFolders(draft.split('\n').map(path => path.trim()).filter(Boolean),
-        () => setDraft(undefined), failure => setError(failure.message));
-    }}>保存隐藏文件夹</button>
-    {error && <p role="alert">{error}</p>}
-  </div>;
 }
 
 export function useAggregation(domain: string, folder: string, enabled = true) {
@@ -173,7 +149,6 @@ export function AggregationPanel({ domain, folder }: { domain: string; folder: s
       <label className="aggregation-directory-files">
         <input type="checkbox" checked={showFiles} onChange={e => setShowFiles(e.target.checked)} /> 目录树显示文件
       </label>
-      <HiddenFoldersSetting key={domain} />
       <div className="related-expansion-setting">
         <label htmlFor="related-expansion-threshold">关联页面自动展开阈值</label>
         <input id="related-expansion-threshold" type="number" min={0} step={1} inputMode="numeric"
@@ -182,7 +157,7 @@ export function AggregationPanel({ domain, folder }: { domain: string; folder: s
           onBlur={() => { if (relatedThreshold === '') setRelatedThreshold(DEFAULT_EXPANSION_THRESHOLD); }} />
         <small id="related-expansion-hint">关联数低于阈值时展开全部分组，0 表示关闭。</small>
       </div>
-      <GraphPreferencesPanel key={domain} domain={domain} />
+      <GraphPreferencesPanel domain={domain} />
     </div>
   </details>;
 }

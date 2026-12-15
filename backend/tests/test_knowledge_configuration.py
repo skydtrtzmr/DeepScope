@@ -6,9 +6,10 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
-from fastapi import HTTPException
+from pydantic import ValidationError
 
 from knowledge import api, builds, configuration, storage
+from knowledge.config import load_settings
 from knowledge.app import create_domain, delete_domain, folder_config_domain_put, folder_config_folder_put, reset_folder
 from knowledge.import_settings import import_settings
 
@@ -105,28 +106,20 @@ class KnowledgeConfigurationTest(TestCase):
             self.assertEqual(configuration.table_names(db), {*configuration.LEGACY_TABLES, "publications"})
             self.assertEqual(db.execute("SELECT COUNT(*) FROM KB_FOLDER_CONFIG_FIELD").fetchone()[0], 3)
 
-    def test_hidden_folder_settings_upgrade_and_validate_paths(self):
+    def test_hidden_folders_are_read_only_deployment_settings(self):
         storage.initialize()
-        with storage.connection() as db:
-            db.execute("ALTER TABLE kb_domain_config DROP COLUMN hidden_folders")
-            db.execute("INSERT INTO kb_domain_config (domain, title, show_files) VALUES ('demo', 'Demo', 0)")
-            db.execute("INSERT INTO publications (domain, revision) VALUES ('demo', 'demo.sqlite')")
-        storage.initialize()
-        with closing(sqlite3.connect(storage.snapshot_path("demo"))) as db, db:
-            db.executescript("CREATE TABLE folders (id TEXT PRIMARY KEY); INSERT INTO folders VALUES ('/'),('/staff/attachments');")
-
-        self.assertEqual(api.directory_settings("demo")["hidden_folders"], [])
-        result = api.update_directory_settings("demo", api.DirectoryChange(
-            hidden_folders=[" staff\\attachments ", "/staff/attachments/"]))
-        self.assertEqual(result["hidden_folders"], ["/staff/attachments"])
-        self.assertFalse(result["show_files"])
-        self.assertEqual(api.directory_settings("other")["hidden_folders"], [])
-        for invalid_path in ("/", "/missing"):
-            with self.assertRaises(HTTPException) as error:
-                api.update_directory_settings("demo", api.DirectoryChange(hidden_folders=[invalid_path]))
-            self.assertEqual(error.exception.status_code, 422)
-        self.assertEqual(api.directory_settings("demo")["hidden_folders"], ["/staff/attachments"])
-        self.assertEqual(api.update_directory_settings("demo", api.DirectoryChange(hidden_folders=[]))["hidden_folders"], [])
+        config = self.database.with_name("config.json")
+        config.write_text(json.dumps({"hidden_folders": {
+            "demo": [r" staff\attachments ", "/staff/attachments/"],
+        }}), encoding="utf8")
+        with patch.dict("os.environ", {"DEEPSCOPE_CONFIG": str(config)}):
+            self.assertEqual(api.directory_settings("demo")["hidden_folders"], ["/staff/attachments"])
+            self.assertEqual(api.directory_settings("other")["hidden_folders"], [])
+            with self.assertRaises(ValidationError):
+                api.DirectoryChange(hidden_folders=[])
+            config.write_text(json.dumps({"hidden_folders": {"demo": ["/"]}}), encoding="utf8")
+            with self.assertRaises(ValueError):
+                load_settings()
 
     def test_workbench_import_copies_config_only(self):
         source = self.database.with_name("workbench.db")

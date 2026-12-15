@@ -43,3 +43,15 @@ python3 -m venv .venv
 - 通用图谱直接传参，例如 http://localhost:9766/?node=项目/proj-00093&m=3&n=2 。节点 ID 由图谱服务提供。未指定节点时打开 http://localhost:9766/?graph 。
 - 第三方图谱服务地址在 `frontend/dist/app-config.json` 的 `graphApi.baseUrl` 中设置。远程访问时将 localhost 换成对应服务器地址。
 - 升级前先停止服务并备份，保留原有配置、数据、Markdown原稿和附件。请勿直接覆盖现场配置。
+
+## 隐藏文件夹
+
+在服务端 `config.json` 的 `hidden_folders` 中按业务域指定目录。例如，隐藏 `demo-new` 下的 `/附件` 和 `/资料/归档`：
+
+```json
+"hidden_folders": {
+  "demo-new": ["/附件", "/资料/归档"]
+}
+```
+
+路径相对于该业务域的根目录。规则用于目录树和目录列表。刷新页面会读取新配置。

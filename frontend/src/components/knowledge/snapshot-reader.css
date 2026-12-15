@@ -437,10 +437,6 @@ ul.toc-content .depth-3{padding-left:3rem}
 .related-expansion-setting{display:grid;grid-template-columns:minmax(0,1fr) 60px;align-items:center;gap:5px 8px;margin-top:10px}
 .related-expansion-setting input{width:100%;padding:3px 5px;border:1px solid var(--knowledge-border,#d7e0e8);border-radius:5px}
 .related-expansion-setting small{grid-column:1/-1;color:var(--knowledge-link,#506274);font-size:12px}
-.hidden-folders-setting{display:grid;gap:5px;margin-top:10px}
-.hidden-folders-setting textarea{width:100%;padding:4px 6px;resize:vertical;background:var(--knowledge-surface,#fff);color:inherit;border:1px solid var(--knowledge-border,#d7e0e8);border-radius:5px}
-.hidden-folders-setting small{color:var(--knowledge-link,#506274);font-size:12px}
-.hidden-folders-setting button{justify-self:end}
 .classification-chevron,.classification-icon,.page-item-title svg{flex:none;color:var(--knowledge-link,#5782a8)}
 .classification-value,.page-item-title span{min-width:0;overflow-wrap:anywhere}
 .classification-field{display:inline-block;max-width:38%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle;background:var(--knowledge-raised,#edf3f8);color:var(--knowledge-link,#475f74);padding:1px 6px;border-radius:4px;font-size:12px;font-weight:500}

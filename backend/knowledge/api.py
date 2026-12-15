@@ -9,9 +9,10 @@ from threading import Lock
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from . import folders
+from .config import load_settings
 from .configuration import ensure_domain, set_title
 from .storage import CONFIG_DB, connection, domains, published_snapshot, reader
 
@@ -813,17 +814,19 @@ def save_graph_settings(domain: str, settings: GraphPreferences):
 
 
 class DirectoryChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     scope: str | None = None
     order: list[str] | None = None
     show_files: bool | None = None
     threshold: int | None = Field(None, ge=0)
-    hidden_folders: list[str] | None = None
 
 
 def directory_options(db, domain):
+    hidden_folders = load_settings().hidden_folders.get(domain, [])
     if db is None:
-        return {"orders": {}, "show_files": True, "threshold": 10, "hidden_folders": []}
-    row = db.execute("SELECT show_files,related_expansion_threshold,hidden_folders FROM kb_domain_config WHERE domain=?",
+        return {"orders": {}, "show_files": True, "threshold": 10, "hidden_folders": hidden_folders}
+    row = db.execute("SELECT show_files,related_expansion_threshold FROM kb_domain_config WHERE domain=?",
                      (domain,)).fetchone()
     orders = {
         folder: json.loads(order) for folder, order in db.execute(
@@ -834,7 +837,7 @@ def directory_options(db, domain):
         "orders": orders,
         "show_files": bool(row[0]) if row else True,
         "threshold": row[1] if row else 10,
-        "hidden_folders": json.loads(row[2]) if row else [],
+        "hidden_folders": hidden_folders,
     }
 
 
@@ -846,25 +849,14 @@ def directory_settings(domain: str):
 
 @router.patch("/{domain}/directory-settings")
 def update_directory_settings(domain: str, change: DirectoryChange):
-    hidden_folders = None
-    with reader(domain) as snapshot:
-        if change.hidden_folders is not None:
-            folders_to_hide = dict.fromkeys(
-                "/" + path.strip().replace("\\", "/").strip("/") for path in change.hidden_folders
-            )
-            for path in folders_to_hide:
-                if path == "/":
-                    raise HTTPException(422, "不能隐藏业务域根目录")
-                if snapshot.execute("SELECT 1 FROM folders WHERE id=?", (path,)).fetchone() is None:
-                    raise HTTPException(422, f"目录不存在：{path}")
-            hidden_folders = json.dumps(list(folders_to_hide), ensure_ascii=False)
+    with reader(domain):
+        pass
     with connection() as db:
         db.execute("BEGIN IMMEDIATE")
         ensure_domain(db, domain)
         db.execute("""UPDATE kb_domain_config SET show_files=coalesce(?,show_files),
-            related_expansion_threshold=coalesce(?,related_expansion_threshold),
-            hidden_folders=coalesce(?,hidden_folders) WHERE domain=?""",
-                   (change.show_files, change.threshold, hidden_folders, domain))
+            related_expansion_threshold=coalesce(?,related_expansion_threshold) WHERE domain=?""",
+                   (change.show_files, change.threshold, domain))
         if change.scope is not None:
             folders.set_aggregation_order(db, domain, change.scope, change.order)
         return directory_options(db, domain)

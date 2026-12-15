@@ -1,5 +1,5 @@
 """Deployment settings shared by the DeepScope Markdown CLI and HTTP service."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 import os
 from pathlib import Path
@@ -24,6 +24,24 @@ class Settings:
     port: int
     attachments: AttachmentSettings | None
     frontend_home_path: str = "/deepscope/index.html?knowledge="
+    hidden_folders: dict[str, list[str]] = field(default_factory=dict)
+
+
+def read_hidden_folders(mapping):
+    if not isinstance(mapping, dict):
+        raise ValueError("hidden_folders must map domain IDs to folder paths")
+    result = {}
+    for domain, paths in mapping.items():
+        if not isinstance(paths, list) or not all(isinstance(path, str) for path in paths):
+            raise ValueError(f"hidden_folders.{domain} must be a list of paths")
+        normalized = []
+        for path in paths:
+            parts = path.strip().replace(chr(92), "/").strip("/").split("/")
+            if any(part in {"", ".", ".."} for part in parts):
+                raise ValueError(f"Invalid folder path in hidden_folders.{domain}: {path!r}")
+            normalized.append("/" + "/".join(parts))
+        result[domain] = list(dict.fromkeys(normalized))
+    return result
 
 
 def load_settings():
@@ -61,4 +79,5 @@ def load_settings():
         port=int(port),
         attachments=attachments,
         frontend_home_path=home,
+        hidden_folders=read_hidden_folders(settings.get("hidden_folders", {})),
     )
