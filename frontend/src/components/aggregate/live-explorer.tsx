@@ -77,7 +77,7 @@ function Results({ result }: { result: Result }) {
     const edges = new Map<string, ViewEdge>();
     for (const group of result.groups) {
       const bucket = buckets[group.id];
-      nodes.set(group.id, {id: group.id, label: group.label + ' · ' + group.count, kind: 'group', depth: 1, parentId: root.id, count: group.count, expanded: !!bucket?.open});
+      nodes.set(group.id, {id: group.id, label: group.label + '（' + group.count + '）', kind: 'group', depth: 1, parentId: root.id, count: group.count, expanded: !!bucket?.open});
       const id = JSON.stringify([root.id, group.id]);
       edges.set(id, {id, source: root.id, target: group.id, kind: 'membership'});
       if (!bucket?.open) continue;
@@ -91,9 +91,9 @@ function Results({ result }: { result: Result }) {
   return <div className="flex flex-1 min-h-0">
     <main className="relative flex-1 min-w-0"><ExplorerCanvas selectedId={selected} onClear={() => select('')} view={view} contextId={result.scope} onSelect={n => select(n.id)} onToggle={n => toggle(n.id)} /></main>
     <aside className="w-64 border-l overflow-auto p-4 space-y-3">
-      <p>{result.total} 条记录 · {result.groups.length} 个分组</p>
+      <p>{result.total} 条记录，{result.groups.length} 个分组</p>
       {result.groups.map(g => <button className="block underline" key={g.id} onClick={() => toggle(g.id)}>{g.label}（{g.count}）</button>)}
-      {active && <><p>{active.label} · 已展示 {bucket?.open ? bucket.offset : 0} / {active.count}</p>
+      {active && <><p>{active.label}，已展示 {bucket?.open ? bucket.offset : 0} / {active.count}</p>
         <button onClick={() => toggle(selected)}>{bucket?.open ? '收起分组' : '展开分组'}</button>
         {bucket?.open && bucket.more && <button className="ml-3" onClick={() => void load(selected)}>加载更多</button>}</>}
       {error && <p role="alert">{error}</p>}
@@ -120,12 +120,12 @@ function DomainOverview({onExplore}: {onExplore: (source: string) => void}) {
   const links = data.edges.filter(e => e.source === selected || e.target === selected);
   return <div className="domain-overview">
     <aside><h2>{data.domain}</h2><p>按主体各取最多 {data.per_subject} 条真实记录，连线表示这些记录间已配置的关系。</p>
-      <h3>图中主体 · {categories.length}</h3>
+      <h3>图中主体（{categories.length}）</h3>
       <div className="domain-legend">{categories.map(c => <span key={c}><i style={{background:colors.get(c)}} />{c}</span>)}</div>
       <h3>{node ? node.category : '查看记录'}</h3>
-      {node ? <><strong>{node.label}</strong><p>{node.data.key} · 图中有 {links.length} 条关联</p>
+      {node ? <><strong>{node.label}</strong><p>{node.data.key}，图中有 {links.length} 条关联</p>
         <button onClick={() => onExplore(node.data.subject)}>按此主体分组 →</button></> : <p>点击图上的记录查看所属主体与关联数量。拖动节点调整位置，滚轮缩放。</p>}
-    </aside><main><div className="domain-caption">{view.total} 个实例 · {view.edges.length} 条关系</div>
+    </aside><main><div className="domain-caption">{view.total} 个实例，{view.edges.length} 条关系</div>
       <ExplorerCanvas categoryColors={colors} selectedId={selected} onClear={() => select('')} view={view} contextId={domain} onSelect={n => select(n.id)} onToggle={() => {}} /></main></div>;
 }
 

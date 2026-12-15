@@ -43,7 +43,7 @@ function folderName(folder: string) {
 }
 
 function sortLabel(sort: Sort) {
-  return `${sort.field} · ${sort.order === 'desc' ? '降序' : '升序'}`;
+  return `${sort.field}（${sort.order === 'desc' ? '降序' : '升序'}）`;
 }
 
 function Subjects({ domain }: { domain: string | null }) {
@@ -63,7 +63,7 @@ function Subjects({ domain }: { domain: string | null }) {
       <select className="min-h-9 max-w-full rounded-md border bg-background px-3" value={selected}
         onChange={event => window.location.assign(configAddress(event.target.value))}>
         {domains.map(item => <option key={item.id} value={item.id}>
-          {item.title === item.id ? item.id : `${item.title}（${item.id}）`}{item.published ? '' : ' · 未发布'}
+          {item.title === item.id ? item.id : `${item.title}（${item.id}）`}{item.published ? '' : '（未发布）'}
         </option>)}
       </select>
     </label>

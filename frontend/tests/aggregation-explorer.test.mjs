@@ -14,9 +14,9 @@ test('主体、关系和区域确定集合，分组前先过滤', () => {
 });
 test('关联字段分组、未分类与分页保持完整计数', () => {
   const initial = project(data, zhang, [category], new Set());
-  const group = initial.nodes.find(n => n.label === '研发类 · 4');
+  const group = initial.nodes.find(n => n.label === '项目类别：研发类（4）');
   assert.ok(group);
-  assert.ok(initial.nodes.some(n => n.label === '未分类 · 1'));
+  assert.ok(initial.nodes.some(n => n.label === '项目类别：未分类（1）'));
   assert.equal(initial.nodes.filter(n => n.kind === 'entity').length, 0);
   const expanded = new Set([group.id]);
   const page = project(data, zhang, [category], expanded);
@@ -30,7 +30,7 @@ test('关联字段分组、未分类与分页保持完整计数', () => {
 });
 test('多级收起清理后代展开状态；主体和规则隔离分组身份', () => {
   const initial = project(data, zhang, [category, status], new Set());
-  const group = initial.nodes.find(n => n.label === '研发类 · 4');
+  const group = initial.nodes.find(n => n.label === '项目类别：研发类（4）');
   const expanded = new Set([group.id]);
   const second = project(data, zhang, [category, status], expanded);
   const child = second.nodes.find(n => n.parentId === group.id);

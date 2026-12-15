@@ -43,7 +43,7 @@ function Preview() {
     </div>
     {group && <section style={{ padding: '6px 8px', borderTop: '1px solid #e0e8f2', fontSize: 12, background: 'white' }}>
       <select aria-label="关系分组" value={group.id} onChange={event => setSelected(event.target.value)} style={{ width: '100%', border: '1px solid #e0e8f2', padding: 3 }}>
-        {graph?.groups?.map(item => <option key={item.id} value={item.id}>{item.label} · {item.total}</option>)}
+        {graph?.groups?.map(item => <option key={item.id} value={item.id}>{item.label}（{item.total}）</option>)}
       </select>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 4 }}>
         <button onClick={() => toggle(group)}>{expanded.has(group.id) ? '收起分组' : '展开分组'}</button>

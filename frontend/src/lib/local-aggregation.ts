@@ -18,7 +18,7 @@ export function aggregateLocalGraph(graph: LocalGraph, expanded: Set<string>, li
     const members = [...new Set(group.memberIds)].filter(id => originals.has(id));
     const open = expanded.has(group.id);
     const shown = open ? members.slice(0, limits[group.id] ?? MEMBER_PAGE_SIZE) : [];
-    nodes.set(group.id, { id: group.id, label: `${group.label} · ${group.total}`, kind: 'group',
+    nodes.set(group.id, { id: group.id, label: `${group.label}（${group.total}）`, kind: 'group',
       parentId: graph.rootId, depth: 1, count: group.total, memberIds: members, shown: shown.length, expanded: open });
     edges.push({ id: JSON.stringify(['group', group.id]), source: graph.rootId, target: group.id, kind: 'membership' });
     for (const id of shown) {

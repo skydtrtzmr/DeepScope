@@ -102,7 +102,7 @@ const DEFAULT_DISPLAY_SETTINGS: DisplaySettings = {
   showEdgeLabels: false,
   trackSelectedNode: true,
   expandTrigger: 'dblclick',
-  showCategoryLabel: true,
+  showCategoryLabel: false,
   showNodePopup: false,
 };
 

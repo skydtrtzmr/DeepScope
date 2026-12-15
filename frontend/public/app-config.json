@@ -23,6 +23,8 @@
   },
   "_界面设置": "以下为可选项，标题、探索范围、图谱显示和节点上限均可保留默认值。",
   "knowledgeTitle": "源悦知识库",
+  "_业务域隔离": "指定 ?knowledge=业务域 时隐藏切换入口，仅查询当前业务域。设为 false 恢复跨域切换。",
+  "isolateKnowledgeDomain": true,
   "explore": {
     "m": 5,
     "n": 3,
@@ -40,7 +42,7 @@
     "showEdgeLabels": false,
     "trackSelectedNode": true,
     "expandTrigger": "rightclick",
-    "showCategoryLabel": true,
+    "showCategoryLabel": false,
     "showNodePopup": false
   },
   "batchLoad": {

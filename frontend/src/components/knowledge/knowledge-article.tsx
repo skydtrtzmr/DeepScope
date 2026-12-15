@@ -128,7 +128,7 @@ function Chart({ source }: { source: string }) {
     draw().catch(e => { if (!disposed) setError(String(e.message)); });
     return () => { disposed = true; cleanup(); };
   }, [source]);
-  return <figure>{error && <p role="alert">图表配置错误 · {error}</p>}<div hidden={!!error} ref={host} className="knowledge-chart" aria-label="ECharts 图表" /></figure>;
+  return <figure>{error && <p role="alert">图表配置错误：{error}</p>}<div hidden={!!error} ref={host} className="knowledge-chart" aria-label="ECharts 图表" /></figure>;
 }
 
 // Markdown parsing is the costliest render step: skip it unless the text or link resolution changes.

@@ -51,7 +51,7 @@ export function AggregationExplorer() {
 
   return <div className="h-screen flex flex-col bg-background text-foreground">
     <header className="border-b px-4 py-3 flex items-center gap-4 bg-card">
-      <h2 className="font-semibold text-base shrink-0">知识图谱</h2><span className="text-xs text-muted-foreground">{canvasView.nodes.length} 节点 / {canvasView.edges.length} 边 · 聚合示例</span>
+      <h2 className="font-semibold text-base shrink-0">知识图谱</h2><span className="text-xs text-muted-foreground">聚合示例（{canvasView.nodes.length} 个节点，{canvasView.edges.length} 条连线）</span>
       <a className="ml-auto text-sm underline" href="?aggregation=live">业务数据图谱</a>
       <a className="text-sm underline" href="?graph=subjects-preview">主体关系验证</a>
       <a className="text-sm underline" href={back.href}>返回原图谱</a>
@@ -78,7 +78,7 @@ export function AggregationExplorer() {
         </section> : <p className="text-xs text-muted-foreground border-b pb-3">点击图谱中的节点查看详情；选中分组后可展开或收起。</p>}
         <section className="space-y-2 border-b pb-3">
           <h3 className="text-sm font-semibold">保留在画布中的探索</h3>
-          <Button variant="outline" disabled={!!pinned[key]} onClick={() => setPinned(old => ({ ...old, [key]: { context, dimensions, label: description + ' · ' + dimensions.map(d => d.label).join(' → ') } }))}>
+          <Button variant="outline" disabled={!!pinned[key]} onClick={() => setPinned(old => ({ ...old, [key]: { context, dimensions, label: description + ' → ' + dimensions.map(d => d.label).join(' → ') } }))}>
             {pinned[key] ? '当前探索已保留' : '保留当前探索'}
           </Button>
           <p className="text-xs text-muted-foreground">保留后可切换主体或范围，在同一画布比较；共享实体只展示一次。</p>

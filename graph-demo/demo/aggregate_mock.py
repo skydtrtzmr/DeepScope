@@ -260,7 +260,7 @@ def _build_root_node(req: AggregateRequest) -> dict:
     if req.root is None:
         return {
             "id": f"scope::{req.domain}::{req.source}",
-            "label": "全局 · 任务",
+            "label": "全部任务",
             "category": "范围",
             "data": {"kind": "scope", "domain": req.domain, "source": req.source},
         }

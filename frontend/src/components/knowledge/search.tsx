@@ -192,7 +192,7 @@ export function SearchOverlay({ domain, initialQuery, onClose }: { domain: strin
           </ul>
           <Preview domain={domain} hit={results[selected] ?? null} terms={terms} />
         </div>
-        <p className="search-syntax">语法：<code>#标签</code> · <code>@属性:值</code> · <code>@属性</code> · <code>@:值</code> · <code>-排除</code>（多条件组合搜索）</p>
+        <p className="search-syntax">语法：<code>#标签</code>、<code>@属性:值</code>、<code>@属性</code>、<code>@:值</code>、<code>-排除</code>（多条件组合搜索）</p>
       </div>
     </div>
   );

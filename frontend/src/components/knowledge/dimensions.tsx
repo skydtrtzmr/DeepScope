@@ -261,7 +261,7 @@ function ScopeGraph({ data, domain, contextId, path, matchFirstAny, title, globa
       {large && <>
         <div className="local-graph-heading"><Network size={19} aria-hidden="true"/><h2>{title}</h2><button className="local-graph-close" aria-label="关闭图谱" onClick={() => dialog.current?.close()}><X size={18}/></button></div>
         <div className="local-graph-toolbar scope-graph-toolbar">
-          <span role={errorMessage ? 'alert' : 'status'} title={errorMessage || graphMessage || undefined}>{counts}{(errorMessage || graphMessage) && ` · ${errorMessage || graphMessage}`}</span>
+          <span role={errorMessage ? 'alert' : 'status'} title={errorMessage || graphMessage || undefined}>{counts}{(errorMessage || graphMessage) && `，${errorMessage || graphMessage}`}</span>
           <button onClick={reset}>重置图谱</button>
         </div>
         <GraphWorkspace canvas={canvas}

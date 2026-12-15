@@ -39,6 +39,8 @@ export function LocalGraphExplorer({ domain, page, graph, config, groupedView, g
   const depth = prefs?.depth ?? config?.highlight?.depth ?? 1;
   const limit = prefs?.neighbors ?? config?.highlight?.directRelations ?? 5;
   const tracking = prefs?.tracking ?? config?.display?.trackSelectedNode ?? true;
+  // Match the knowledge preview and global graph even when the generic graph shows categories.
+  const display = useMemo(() => ({ ...config?.display, showCategoryLabel: false }), [config?.display]);
   function choose(id: string | null, toggle = true) {
     setExpandMessage('');
     setHover(null);
@@ -141,7 +143,7 @@ export function LocalGraphExplorer({ domain, page, graph, config, groupedView, g
       <button onClick={() => choose(page.id, false)}><Crosshair size={15} />选中中心节点</button>
     </div>
     <GraphWorkspace canvas={!groupingPending && <ExplorerCanvas categoryColors={colors} frameBeforeEntry controls nodeLabelFontSize={LOCAL_GRAPH_NODE_LABEL_FONT_SIZE} view={view} contextId={page.id}
-        display={config?.display} elementStates={elementStates} trackSelection={tracking} selectedId={selected?.id ?? null} onHover={setHover} onSelect={n => choose(n.id)} onClear={() => choose(null)} onToggle={toggleGroup} onOpen={n => { close(); navigate(address(domain, n.id)); }} />}
+        display={display} elementStates={elementStates} trackSelection={tracking} selectedId={selected?.id ?? null} onHover={setHover} onSelect={n => choose(n.id)} onClear={() => choose(null)} onToggle={toggleGroup} onOpen={n => { close(); navigate(address(domain, n.id)); }} />}
       legend={<KnowledgeGraphLegend categories={colorsByName} grouped={view.nodes.some(node => node.kind === 'group')} />}
       detail={!groupingPending && (selected ? <KnowledgeGraphDetail node={selected} domain={domain} page={detail.data}
         color={record && colors.get(subjectKey(record))} directNeighborCount={directCount} actions={actions} close={close} error={detail.error} />

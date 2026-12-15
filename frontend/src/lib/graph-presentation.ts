@@ -6,7 +6,7 @@ export function projectGraphData(data: GraphData, overlay?: GraphData): Projecti
   const nodes = [...data.nodes, ...(overlay?.nodes ?? [])].map((n): ViewNode => ({
     id: n.id, label: n.label, style: n.style, depth: 0,
     kind: n.data?.kind === 'aggregate' ? 'group' : n.id === rootId ? 'anchor' : 'entity',
-    entity: { id: n.id, label: n.label, type: n.category ?? '', properties: {} },
+    entity: { id: n.id, label: n.label, type: n.category ?? '', typeLabel: n.category, properties: {} },
   }));
   return { rootId, nodes, total: data.nodes.length, edges: [
     ...data.edges.map(e => ({ ...e, kind: 'relation' as const })),

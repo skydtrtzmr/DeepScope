@@ -11,22 +11,22 @@ export function nodeLabelInfo(node: ViewNode): NodeLabelInfo | undefined {
   return { role: 'entity', value: node.label };
 }
 
-export function formatNodeLabel(node: ViewNode, showSubject = true) {
+export function formatNodeLabel(node: ViewNode, showSubject = false) {
   const info = nodeLabelInfo(node);
   if (!info) return node.label;
   if (info.role === 'subject-group') return info.subject;
   if (info.role === 'dimension-group') {
     const dimension = info.dimensionLabel ?? info.dimension;
     const detail = `${dimension}：${info.value}`;
-    return info.subject ? `${info.subject} · ${detail}` : detail;
+    return info.subject ? `${info.subject} / ${detail}` : detail;
   }
-  return showSubject && info.subject ? `${info.subject} · ${info.value}` : info.value;
+  return showSubject && info.subject ? `${info.subject}：${info.value}` : info.value;
 }
 
 /** Canvas labels keep the subject on its own line and keep dimension/value
  * adjacent. The square marker gives the dimension a compact visual role
  * without placing a badge far away from the label. */
-export function formatCanvasNodeLabel(node: ViewNode, showSubject = true) {
+export function formatCanvasNodeLabel(node: ViewNode, showSubject = false) {
   const info = nodeLabelInfo(node);
   if (info?.role === 'dimension-group') {
     const dimension = info.dimensionLabel ?? info.dimension;

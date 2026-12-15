@@ -19,7 +19,7 @@ export function SubjectGraphPreview() {
   return <div className="h-screen flex flex-col bg-background text-foreground">
     <header className="flex flex-wrap items-center gap-3 border-b p-4">
       <h1 className="font-semibold">主体关系场景验证</h1>
-      <span className="text-sm text-muted-foreground">模拟数据 · {graph.nodes.length} 节点 / {graph.edges.length} 关系</span>
+      <span className="text-sm text-muted-foreground">模拟数据（{graph.nodes.length} 个节点，{graph.edges.length} 条关系）</span>
       <a href="?aggregation=preview" className="ml-auto underline text-sm">聚合探索预览</a>
     </header>
     <div className="flex flex-col lg:flex-row flex-1 min-h-0">

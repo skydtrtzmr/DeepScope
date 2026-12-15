@@ -86,7 +86,7 @@ function Workbench() {
     finally{if(own===memberGeneration.current)setMemberBusy(false);}
   }
   return <div className="kb-graph">
-    <header><strong>{title} · 知识图谱</strong><span>点击分组查看成员 · 拖动节点 / 滚轮缩放</span></header>
+    <header><strong>{title}知识图谱</strong><span>点击分组查看成员，拖动节点 / 滚轮缩放</span></header>
     <div className="kb-query">
       <label>查看什么<select value={source} onChange={e=>setSource(e.target.value)}>{views.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select></label>
       <label>查询范围<select value={relation} onChange={e=>setRelation(e.target.value)}><option value="">全局</option>{view?.roots.map(r=><option key={r.field} value={r.field}>指定{r.name}（{view.groups.find(g=>g.field===r.field)?.name}）</option>)}</select></label>
@@ -99,13 +99,13 @@ function Workbench() {
     {error&&<div role="alert" className="kb-error">{error}</div>}
     <div className="kb-body"><main>
       {result ? <WorkbenchCanvas overlay={overlay} onGroupClick={id=>void openGroup(id)}/> : <div className="kb-empty">选择查询范围和分组方式，点击“绘制图谱”</div>}
-      {result&&<div className="kb-status">{result.root.label} · {result.total} 条记录 · {result.groups.length} 个分组 · 数据来自 ClickHouse{metricState&&' · '+metricState}</div>}
+      {result&&<div className="kb-status">{result.root.label}，{result.total} 条记录，{result.groups.length} 个分组，数据来自 ClickHouse{metricState&&'，'+metricState}</div>}
     </main><aside>
-      <h3>{bucket?bucket.label+' · 分组成员':'分组与成员'}</h3>
+      <h3>{bucket?bucket.label+'的分组成员':'分组与成员'}</h3>
       <p>分组保留本次查询的主体和时间范围，展开时继续使用该范围。</p>
       <div className="kb-buckets">{result?.groups.map(b=><button className={bucket?.id===b.id?'selected':''} key={b.id} onClick={()=>void openGroup(b.id)}>{b.label}<b>{b.count}</b></button>)}</div>
       {memberBusy&&<p>读取成员…</p>}
-      {members&&<><p>共 {members.total} 条 · 当前 {members.offset+1}–{members.offset+members.nodes.length}</p><table><thead><tr><th>标识</th><th>名称</th></tr></thead><tbody>{members.nodes.map(n=><tr key={n.id}><td>{n.data?.key as string}</td><td>{n.label}</td></tr>)}</tbody></table><div className="kb-pages"><button disabled={!members.offset||memberBusy} onClick={()=>void openGroup(bucket!.id,Math.max(0,members.offset-20))}>上一页</button><button disabled={!members.has_more||memberBusy} onClick={()=>void openGroup(bucket!.id,members.offset+20)}>下一页</button></div></>}
+      {members&&<><p>共 {members.total} 条，当前 {members.offset+1}–{members.offset+members.nodes.length}</p><table><thead><tr><th>标识</th><th>名称</th></tr></thead><tbody>{members.nodes.map(n=><tr key={n.id}><td>{n.data?.key as string}</td><td>{n.label}</td></tr>)}</tbody></table><div className="kb-pages"><button disabled={!members.offset||memberBusy} onClick={()=>void openGroup(bucket!.id,Math.max(0,members.offset-20))}>上一页</button><button disabled={!members.has_more||memberBusy} onClick={()=>void openGroup(bucket!.id,members.offset+20)}>下一页</button></div></>}
     </aside></div>
   </div>;
 }

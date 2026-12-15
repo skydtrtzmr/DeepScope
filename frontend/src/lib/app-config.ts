@@ -12,6 +12,7 @@ export type GraphSettings = {
 type GraphService = Partial<typeof defaults.graphApi>;
 type AppConfig = GraphSettings & {
   knowledgeTitle?: string;
+  isolateKnowledgeDomain?: boolean;
   categoryColors?: typeof defaults.categoryColors;
   defaultApiBaseUrl?: string;
   graphApi?: GraphService;

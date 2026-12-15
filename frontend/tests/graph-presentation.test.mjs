@@ -2,6 +2,16 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { projectGraphData, selectionStates } from '../src/lib/graph-presentation.ts';
 import { groupRelatedEntities } from '../src/lib/related-nodes.ts';
+import { formatCanvasNodeLabel, formatNodeLabel } from '../src/lib/graph-label.ts';
+
+test('知识库画布和详情标题只显示实体名称，通用图谱可显式开启类别', () => {
+  const node = { kind: 'entity', label: '人员-00049', labelInfo: { role: 'entity', subject: '人员', value: '人员-00049' } };
+  assert.equal(formatCanvasNodeLabel(node), '人员-00049');
+  assert.equal(formatNodeLabel(node), '人员-00049');
+  assert.equal(formatCanvasNodeLabel(node, true), '人员：人员-00049');
+  const group = { kind: 'group', labelInfo: { role: 'dimension-group', subject: '人员', dimension: '专业', value: '仪控' } };
+  assert.equal(formatCanvasNodeLabel(group), '人员\n[专业] 仪控');
+});
 
 const a = { id: 'a', label: '人员甲', category: '员工', style: { fill: '#339966' } };
 const b = { id: 'b', label: '设备乙', category: '设备' };
@@ -17,6 +27,8 @@ test('模型和预览沿用实体 ID、主体色、真实边方向及额外聚�
   assert.deepEqual(view.nodes.map(n => n.kind), ['anchor','entity','entity','group']);
   assert.equal(view.nodes[0].style.fill, a.style.fill);
   assert.equal(view.nodes[1].entity.type, '设备');
+  assert.equal(formatCanvasNodeLabel(view.nodes[1]), '设备乙');
+  assert.equal(formatCanvasNodeLabel(view.nodes[1], true), '设备：设备乙');
   assert.deepEqual(view.edges[0], {...data.edges[0], kind:'relation'});
   assert.equal(view.edges[2].kind, 'membership');
 });

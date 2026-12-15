@@ -15,6 +15,8 @@
 
 `knowledgeTitle` 控制知识库业务域首页顶部的标题，默认值为 `DeepScope 知识库`。生产环境修改与 `index.html` 同目录的配置文件后，刷新页面即可生效。
 
+指定 `?knowledge=业务域编号` 时，`isolateKnowledgeDomain` 默认为 `true`。页面仅查询当前业务域，标题链接仍可返回该域首页。将其设为 `false` 可显示切换下拉和「全部业务域」。`?knowledge=` 仍打开业务域目录。该选项控制页面入口，服务端访问权限由部署配置单独管理。
+
 完整示例见 [app-config.json](./public/app-config.json)。以 `_` 开头的中文字段仅用于说明，可保留。前端访问地址由托管服务决定。使用自带服务时，在 [config.json](../config.example.json) 调整监听端口和默认首页。
 
 ### 2.1 服务地址
@@ -68,7 +70,7 @@
 | `showEdgeArrows` | boolean | false | 是否显示边箭头 |
 | `showEdgeLabels` | boolean | false | 是否显示边标签 |
 | `trackSelectedNode` | boolean | true | 选中节点时是否自动聚焦 |
-| `showCategoryLabel` | boolean | true | 是否在节点标签前显示类别（格式：`类别：名称`） |
+| `showCategoryLabel` | boolean | false | 通用图谱默认仅显示名称，可开启类别前缀（格式：`类别：名称`） |
 | `expandTrigger` | string | `"dblclick"` | 节点展开触发方式 |
 
 `expandTrigger` 可选值：
