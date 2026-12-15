@@ -169,13 +169,15 @@ def domain_get(c, domain):
 def domain_put(c, domain, body):
     require_domain(c, domain)
     warnings = []
-    if "page_title" in body:
-        title = body["page_title"]
+    if "page_title" in body and "pageTitle" in body and body["page_title"] != body["pageTitle"]:
+        raise HTTPException(422, "page_title 和 pageTitle 的值必须一致")
+    if "page_title" in body or "pageTitle" in body:
+        title = body.get("page_title", body.get("pageTitle"))
         if not isinstance(title, str) or not 1 <= len(title.strip()) <= 120:
             raise HTTPException(422, "业务域名称应为 1 到 120 个字符")
         set_title(c, domain, title.strip())
     for key in body:
-        if key not in ("page_title", "aggregation"):
+        if key not in ("page_title", "pageTitle", "aggregation"):
             warnings.append(f"非白名单键已忽略：{key}")
     aggregation = body.get("aggregation")
     if aggregation is not None:

@@ -70,6 +70,15 @@ def test_configuration_and_atomic_publication(tmp_path, knowledge_client):
     assert client.put(base + "/snapshot", content=source.read_bytes()).is_success
     assert client.put(domain, json={"page_title": "Updated", "aggregation": {"default": ["status"]}}).is_success
     assert client.get(base + "/domain-settings").json() == {"title": "Updated"}
+
+    response = client.put(domain, json={"pageTitle": "U3 title"})
+    assert response.is_success
+    assert response.json()["domain_info"]["page_title"] == "U3 title"
+    assert response.json()["warnings"] == []
+    assert client.get(base + "/domain-settings").json() == {"title": "U3 title"}
+    assert client.put(domain, json={"pageTitle": "Same", "page_title": "Same"}).is_success
+    assert client.put(domain, json={"pageTitle": "One", "page_title": "Two"}).status_code == 422
+    assert client.get(base + "/domain-settings").json() == {"title": "Same"}
     folder = domain + "/_folder/staff"
     assert client.put(folder, json={"aggregation": {"fields": ["team"]}}).is_success
     assert client.delete(folder).json()["aggregation"]["inherit_fields"] == ["status"]
