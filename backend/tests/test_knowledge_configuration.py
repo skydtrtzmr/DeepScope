@@ -10,7 +10,8 @@ from pydantic import ValidationError
 
 from knowledge import api, builds, configuration, storage
 from knowledge.config import load_settings
-from knowledge.app import create_domain, delete_domain, folder_config_domain_put, folder_config_folder_put, reset_folder
+from knowledge.domains import DomainChange, create_domain, delete_domain, get_domain, update_domain
+from knowledge.folders import SubjectChange, update_subject, reset_subject
 from knowledge.import_settings import import_settings
 
 
@@ -43,12 +44,15 @@ class KnowledgeConfigurationTest(TestCase):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         data = Path(temp.name)
+        config = data / "config.json"
+        config.write_text("{}", encoding="utf8")
+        self.enterContext(patch.dict("os.environ", {"DEEPSCOPE_CONFIG": str(config)}))
         self.database = data / "knowledge.db"
         self.enterContext(patch.multiple(storage, CONFIG_DB=self.database, SNAPSHOTS=data / "snapshots"))
         self.enterContext(patch.object(api, "CONFIG_DB", self.database))
         self.enterContext(patch.object(api, "_dimension_cache", {"mtime": None, "entries": {}}))
 
-    def test_legacy_migration_and_existing_api_shapes(self):
+    def test_legacy_migration_and_subject_inheritance(self):
         write_legacy(self.database)
         builds.initialize()
         with storage.connection() as db:
@@ -64,7 +68,7 @@ class KnowledgeConfigurationTest(TestCase):
         with closing(sqlite3.connect(storage.snapshot_path("demo"))) as db, db:
             db.executescript("CREATE TABLE folders (id TEXT PRIMARY KEY); INSERT INTO folders VALUES ('/'),('/staff');")
 
-        self.assertEqual(api.domain_settings("demo"), {"title": "Old title"})
+        self.assertEqual(get_domain("demo")["title"], "Old title")
         self.assertEqual(api.graph_settings("demo").batch, 7)
         self.assertEqual(api.directory_settings("demo"), {
             "show_files": False, "threshold": 0, "orders": {"staff": []}, "hidden_folders": [],
@@ -74,17 +78,12 @@ class KnowledgeConfigurationTest(TestCase):
             "sort": {"field": "date", "order": "desc"}, "min_group_size": 4,
         })
 
-        folder_config_domain_put("demo", {"aggregation": {"default": ["legacy"], "folder_depth": 5}})
-        root = folder_config_folder_put("demo", "", {"aggregation": {"fields": ["root-field"]}})
-        self.assertEqual(root["aggregation"]["inherit_fields"], [])
-        self.assertEqual(root["aggregation"]["fields"], ["root-field"])
-        domain = folder_config_domain_put("demo", {"page_title": "New title"})["domain_info"]
-        self.assertEqual(domain["aggregation"]["default"], ["root-field"])
-        self.assertEqual(domain["aggregation"]["folder_depth"], 5)
-        self.assertEqual(api.domain_settings("demo"), {"title": "New title"})
-
-        folder_config_folder_put("demo", "staff", {"aggregation": {"fields": ["team"]}})
-        self.assertEqual(reset_folder("demo", "staff")["aggregation"]["inherit_fields"], ["root-field"])
+        root = update_subject("demo", "", SubjectChange(aggregation_fields=["root-field"]))
+        self.assertEqual(root["aggregation_fields"], ["root-field"])
+        domain = update_domain("demo", DomainChange(title="New title"))
+        self.assertEqual(domain, {"domain": "demo", "title": "New title", "aggregation_min_group_size": 4})
+        update_subject("demo", "staff", SubjectChange(aggregation_fields=["team"]))
+        self.assertEqual(reset_subject("demo", "staff")["effective_aggregation_fields"], ["root-field"])
         self.assertEqual(api.directory_settings("demo")["orders"], {"staff": []})
         self.assertEqual(api.update_directory_settings("demo", api.DirectoryChange(scope="staff"))["orders"], {})
         self.assertEqual(api.update_directory_settings("demo", api.DirectoryChange(show_files=True))["threshold"], 0)
@@ -110,11 +109,12 @@ class KnowledgeConfigurationTest(TestCase):
         storage.initialize()
         config = self.database.with_name("config.json")
         config.write_text(json.dumps({"hidden_folders": {
-            "demo": [r" staff\attachments ", "/staff/attachments/"],
+            "*": ["/Assets"],
+            "demo": [r" staff\attachments ", "/staff/attachments/", "Assets"],
         }}), encoding="utf8")
         with patch.dict("os.environ", {"DEEPSCOPE_CONFIG": str(config)}):
-            self.assertEqual(api.directory_settings("demo")["hidden_folders"], ["/staff/attachments"])
-            self.assertEqual(api.directory_settings("other")["hidden_folders"], [])
+            self.assertEqual(api.directory_settings("demo")["hidden_folders"], ["/Assets", "/staff/attachments"])
+            self.assertEqual(api.directory_settings("other")["hidden_folders"], ["/Assets"])
             with self.assertRaises(ValidationError):
                 api.DirectoryChange(hidden_folders=[])
             config.write_text(json.dumps({"hidden_folders": {"demo": ["/"]}}), encoding="utf8")
@@ -129,6 +129,6 @@ class KnowledgeConfigurationTest(TestCase):
             self.assertEqual(db.execute("SELECT COUNT(*) FROM publications").fetchone()[0], 0)
             self.assertEqual({row[0] for row in db.execute(storage.REGISTERED)}, {"demo", "draft"})
         self.assertEqual(api.graph_settings("demo").batch, 7)
-        self.assertEqual(create_domain("new", {})["domain_info"]["page_title"], "new")
+        self.assertEqual(create_domain("new", DomainChange())["title"], "new")
         with self.assertRaises(ValueError):
             import_settings(source)

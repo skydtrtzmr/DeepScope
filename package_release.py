@@ -17,13 +17,13 @@ DIST = FRONTEND / "dist"
 # Only runtime files belong in a release. Never copy a deployment's live config.
 MODULES = (
     "__init__", "__main__", "api", "app", "attachments", "builder", "builds",
-    "config", "config_workbench", "configuration", "folders", "publication", "storage",
+    "config", "config_workbench", "configuration", "domains", "folders", "publication", "storage",
 )
 
 
 def release_files():
     for name in (
-        "start.py", "Readme.md", "知识库Python环境启动说明.md", "知识库Docker部署文档.md",
+        "start.py", "Readme.md", "知识库配置接口.md", "知识库Python环境启动说明.md", "知识库Docker部署文档.md",
         "backend/knowledge/requirements.txt",
         "deploy/docker/runtime.Dockerfile", "deploy/docker/runtime.Dockerfile.dockerignore",
     ):

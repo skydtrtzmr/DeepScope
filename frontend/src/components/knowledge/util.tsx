@@ -52,6 +52,7 @@ export type DimensionValueResponse = ScopeGraphResponse & {
 export type DimensionPath = [field: string, value: string][];
 export type Location = { knowledge: string | null; folder: string | null; page: string | null; dimension: string | null; value: string | null; scope: string | null; path: DimensionPath; matchFirstAny: boolean; key: string; canGoBack: boolean; canGoForward: boolean };
 
+export const domainBase = defaultBase + '/api/domain/';
 export const base = defaultBase + '/api/knowledge/domains';
 // Snapshot data only changes on rebuild, so revisits within one session are served from memory.
 export const fresh = 60_000;

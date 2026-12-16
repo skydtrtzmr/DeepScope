@@ -1,11 +1,14 @@
-"""Resolve folder configuration and adapt the existing domain and folder APIs."""
+"""Subject configuration and inheritance by folder path."""
 
 import json
 
-from fastapi import HTTPException
+from typing import Annotated, Literal
 
-from .configuration import ensure_domain, ensure_subject, normalize_folder, set_title
-from .storage import reader, require_domain
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
+
+from .configuration import ensure_subject, normalize_folder
+from .storage import connection, reader, require_domain
 
 SECTIONS = ("aggregation", "properties")
 
@@ -63,10 +66,8 @@ def load_subjects(c, domain):
     return records
 
 
-def resolve_section(records, folder, section, *, inherit_only=False):
+def resolve_section(records, folder, section):
     candidates = _ancestor_chain(folder)
-    if inherit_only:
-        candidates = candidates[1:]
     for candidate in candidates:
         record = records.get(candidate)
         if record and record[section]:
@@ -83,68 +84,60 @@ def resolve_sort(records, folder):
     return {"folder": None, "field": "title", "order": "asc"}
 
 
-def domain_view(c, domain):
+router = APIRouter(prefix="/api/domain/{domain}/subject", tags=["主体"])
+FieldName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+class SubjectChange(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    aggregation_fields: list[FieldName] | None = None
+    property_fields: list[FieldName] | None = None
+    sort_field: FieldName | None = None
+    sort_order: Literal["asc", "desc"] | None = None
+
+    @field_validator("aggregation_fields", "property_fields")
+    @classmethod
+    def validate_fields(cls, fields):
+        if fields is None or len(fields) != len(set(fields)):
+            raise ValueError("字段须为不重复的字符串数组")
+        return fields
+
+    @field_validator("sort_order")
+    @classmethod
+    def validate_order(cls, value):
+        if value is None:
+            raise ValueError("sort_order 只能为 asc 或 desc")
+        return value
+
+
+class SubjectInfo(BaseModel):
+    domain: str
+    subject: str
+    aggregation_fields: list[str]
+    property_fields: list[str]
+    sort_field: str | None
+    sort_order: str | None
+    effective_aggregation_fields: list[str]
+    effective_property_fields: list[str]
+    effective_sort_field: str
+    effective_sort_order: str
+
+
+def subject_view(c, domain, subject):
+    subject = normalize_folder(subject)
     records = load_subjects(c, domain)
-    default = records.get("", {})
-    folders = {}
-    for folder, record in records.items():
-        if folder and record["aggregation"]:
-            folders[folder] = record["aggregation"]
-    row = c.execute("SELECT title,folder_depth,min_group_size FROM kb_domain_config WHERE domain=?", (domain,)).fetchone()
-    title = (row["title"] if row else None) or domain
-    return {
-        "domain": domain,
-        "domain_name": domain,
-        "display_name": title,
-        "page_title": title,
-        "aggregation": {
-            "folder_depth": row["folder_depth"] if row else 1,
-            "min_group_size": row["min_group_size"] if row else 1,
-            # Legacy API alias for the root folder subject.
-            "default": default.get("aggregation") or [],
-            "folders": folders,
-        },
+    record = records.get(subject, {})
+    field, order = record.get("sort", (None, None))
+    sort = resolve_sort(records, subject)
+    view = {
+        "domain": domain, "subject": subject or "/",
+        "sort_field": field, "sort_order": order,
+        "effective_sort_field": sort["field"], "effective_sort_order": sort["order"],
     }
-
-
-def folder_view(c, domain, folder, display=None):
-    folder = display if display is not None else normalize_folder(folder)
-    records = load_subjects(c, domain)
-    own = normalize_folder(folder)
-    view = {"domain": domain, "folder": folder}
-
-    record = records.get(own, {})
-    for section in SECTIONS:
-        configured = bool(record.get(section))
-        source, fields = resolve_section(records, own, section, inherit_only=True)
-        view[section] = {
-            "configured": configured,
-            "fields": record[section] if configured else None,
-            "inherit_from": source or "default",
-            "inherit_fields": fields,
-        }
-
-    sort = resolve_sort(records, own)
-    own_sort = record.get("sort")
-    view["sort"] = {
-        "configured": bool(own_sort and own_sort[0]),
-        "field": own_sort[0] if own_sort and own_sort[0] else None,
-        "order": own_sort[1] if own_sort and own_sort[0] else None,
-        "effective": sort["field"],
-        "effective_order": sort["order"],
-        "from": sort["folder"] or "default",
-    }
+    for section, key in (("aggregation", "aggregation_fields"), ("properties", "property_fields")):
+        view[key] = record.get(section, [])
+        view["effective_" + key] = resolve_section(records, subject, section)[1]
     return view
-
-
-# ---- request validation ----
-
-def _validate_fields(fields):
-    if not isinstance(fields, list) or any(not isinstance(f, str) or not f.strip() for f in fields):
-        raise HTTPException(422, "字段链须为非空字符串数组")
-    if len(set(fields)) != len(fields):
-        raise HTTPException(422, "字段链不能有重复字段")
-    return [f.strip() for f in fields]
 
 
 def _require_folder(domain, folder):
@@ -161,82 +154,38 @@ def _require_folder(domain, folder):
 
 # ---- endpoint handlers (registered in app.py) ----
 
-def domain_get(c, domain):
-    require_domain(c, domain)
-    return domain_view(c, domain)
+@router.get("/{subject:path}", response_model=SubjectInfo)
+def get_subject(domain: str, subject: str):
+    with connection() as db:
+        require_domain(db, domain)
+        return subject_view(db, domain, subject)
 
 
-def domain_put(c, domain, body):
-    require_domain(c, domain)
-    warnings = []
-    if "page_title" in body and "pageTitle" in body and body["page_title"] != body["pageTitle"]:
-        raise HTTPException(422, "page_title 和 pageTitle 的值必须一致")
-    if "page_title" in body or "pageTitle" in body:
-        title = body.get("page_title", body.get("pageTitle"))
-        if not isinstance(title, str) or not 1 <= len(title.strip()) <= 120:
-            raise HTTPException(422, "业务域名称应为 1 到 120 个字符")
-        set_title(c, domain, title.strip())
-    for key in body:
-        if key not in ("page_title", "pageTitle", "aggregation"):
-            warnings.append(f"非白名单键已忽略：{key}")
-    aggregation = body.get("aggregation")
-    if aggregation is not None:
-        if not isinstance(aggregation, dict):
-            raise HTTPException(422, "aggregation 须为对象")
-        for key in aggregation:
-            if key not in ("folder_depth", "default", "folders", "min_group_size"):
-                warnings.append(f"aggregation.{key} 已忽略")
-        if "folder_depth" in aggregation:
-            depth = aggregation["folder_depth"]
-            if not isinstance(depth, int) or isinstance(depth, bool) or depth < 1:
-                raise HTTPException(422, "folder_depth 须为 >=1 的整数")
-            ensure_domain(c, domain)
-            c.execute("UPDATE kb_domain_config SET folder_depth=? WHERE domain=?", (depth, domain))
-        if "min_group_size" in aggregation:
-            size = aggregation["min_group_size"]
-            if not isinstance(size, int) or isinstance(size, bool) or size < 1:
-                raise HTTPException(422, "min_group_size 须为 >=1 的整数")
-            ensure_domain(c, domain)
-            c.execute("UPDATE kb_domain_config SET min_group_size=? WHERE domain=?", (size, domain))
-        if "default" in aggregation:
-            _set_section(c, domain, "", "aggregation", _validate_fields(aggregation["default"]))
-        folders = aggregation.get("folders")
-        if folders is not None:
-            if not isinstance(folders, dict):
-                raise HTTPException(422, "aggregation.folders 须为对象")
-            for name, fields in folders.items():
-                folder = normalize_folder(name)
-                _require_folder(domain, folder)
-                _set_section(c, domain, folder, "aggregation", _validate_fields(fields))
-    return {"status": "Saved", "domain_info": domain_view(c, domain), "warnings": warnings}
+@router.put("/{subject:path}", response_model=SubjectInfo)
+def update_subject(domain: str, subject: str, body: SubjectChange):
+    if not body.model_fields_set:
+        raise HTTPException(422, "至少提供一个主体字段")
+    subject = normalize_folder(subject)
+    with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        require_domain(db, domain)
+        _require_folder(domain, subject)
+        if body.aggregation_fields is not None:
+            _set_section(db, domain, subject, "aggregation", body.aggregation_fields)
+        if body.property_fields is not None:
+            _set_section(db, domain, subject, "properties", body.property_fields)
+        if body.model_fields_set & {"sort_field", "sort_order"}:
+            current = db.execute("SELECT sort_field,sort_order FROM kb_subject_config WHERE domain=? AND folder=?",
+                                 (domain, subject)).fetchone()
+            field, order = current or (None, None)
+            if "sort_field" in body.model_fields_set:
+                field = body.sort_field
+            if not field and body.sort_order:
+                raise HTTPException(422, "设置 sort_order 需要本主体的 sort_field")
+            _set_sort(db, domain, subject, field, (body.sort_order or order or "asc") if field else None)
+        return subject_view(db, domain, subject)
 
 
-def folder_get(c, domain, folder):
-    require_domain(c, domain)
-    return folder_view(c, domain, folder)
-
-
-def folder_put(c, domain, folder, body):
-    require_domain(c, domain)
-    display = folder
-    folder = normalize_folder(folder)
-    _require_folder(domain, folder)
-    for section in SECTIONS:
-        if section not in body:
-            continue  # 区块未出现 = 不动
-        block = body[section]
-        if not isinstance(block, dict) or "fields" not in block:
-            raise HTTPException(400, f"{section} 区块缺少 fields")
-        _set_section(c, domain, folder, section, _validate_fields(block["fields"]))
-    if "sort" in body:
-        sort = body["sort"]
-        if sort is None:
-            _set_sort(c, domain, folder, None, None)
-        elif isinstance(sort, dict) and sort.get("field"):
-            order = sort.get("order", "asc")
-            if order not in ("asc", "desc"):
-                raise HTTPException(422, "sort.order 只能为 asc 或 desc")
-            _set_sort(c, domain, folder, str(sort["field"]).strip(), order)
-        else:
-            raise HTTPException(400, "sort 需要 field 字段")
-    return folder_view(c, domain, folder, display=display)
+@router.delete("/{subject:path}", response_model=SubjectInfo)
+def reset_subject(domain: str, subject: str):
+    return update_subject(domain, subject, SubjectChange(aggregation_fields=[], property_fields=[], sort_field=None))

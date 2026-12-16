@@ -368,9 +368,9 @@ sudo systemctl stop deepscope.service
 
 相对路径以配置文件所在目录为准。`DEEPSCOPE_CONFIG` 可指定配置文件，`DEEPSCOPE_INPUT_DIR` 和 `DEEPSCOPE_DATA_DIR` 可覆盖对应目录。业务域标题、聚合、属性展示与排序通过 API 写入主 SQLite。
 
-主库的配置分为 `kb_domain_config`（业务域设置）、`kb_subject_config`（文件夹主体设置）和 `kb_dimension_config`（主体的聚合与属性字段明细）。根目录也是文件夹主体。首次以新版启动时，旧配置表会在同一事务内迁移。升级前可按上文的迁移方法备份 `data/`。原有配置接口仍可使用，其中域接口的 `aggregation.default` 映射到根目录主体。需要直接维护根目录时，可用 `/api/domain/{domain}/_folder/`。
+主库的配置分为 `kb_domain_config`（业务域设置）、`kb_subject_config`（文件夹主体设置）和 `kb_dimension_config`（主体的聚合与属性字段明细）。根目录也是文件夹主体。首次以新版启动时，旧配置表会在同一事务内迁移。升级前可按上文的迁移方法备份 `data/`。业务域配置和主体配置分开维护，根目录主体提供继承默认值。详见[知识库配置接口及 U3 迁移说明](./知识库配置接口.md)。
 
-新增或修改业务域名称时使用 `page_title`。接口也接受 `pageTitle` 或 U3 的 `{"config":{"pageTitle":"名称"}}`。同时提交多个名称时值须一致，否则返回 HTTP 422。响应返回 `domain_info.page_title`。旧请求的 `layout` 字段目前无对应配置。
+新增和修改业务域统一使用顶层 `title`。例如 `PUT /api/domain/sales` 的请求体为 `{"title":"销售管理"}`。旧字段、嵌套配置和未知字段会返回 HTTP 422。
 
 
 通过独立地址 `/deepscope/index.html?knowledge-config=` 访问配置工作台。它提供只读的主体列表和主从详情。列表包含根目录和已配置的目录主体。详情显示本级主体、聚合与属性字段，以及继承来源。工作台使用 `GET /api/knowledge/config/subjects?domain=<域>` 和 `GET /api/knowledge/config/subjects/detail?domain=<域>&folder=<目录>`。

@@ -7,7 +7,7 @@ import { keepPreviousData, useInfiniteQuery, useQueries, useQuery, type UseQuery
 import { ExplorerCanvas, GraphDarkMode } from '../graph/explorer-canvas';
 import type { Projection, ViewNode } from '@/types/graph-view';
 import {
-  address, base, subjectKey, fresh, Link, navigate, neighborsQuery, pageQuery,
+  address, base, domainBase, subjectKey, fresh, Link, navigate, neighborsQuery, pageQuery,
   read, restoreScroll, stepHistory, useKnowledgeLinks, useLocation, type Body, type NeighborNode, type NeighborPage,
 } from './util';
 import { AggregationPanel, AggregationPreferences, useAggregation, useAggregationOrders, useSubjectCatalog, useRelatedExpansionThreshold } from './aggregation-preferences';
@@ -423,7 +423,8 @@ export function SnapshotReader() {
     queryKey: ['snapshot-domains'],
     staleTime: fresh,
     enabled: !isolated,
-    queryFn: ({ signal }) => read<Domain[]>(base + '?include_names=true', signal),
+    queryFn: ({ signal }) => read<{ domain: string; title: string }[]>(base + '?include_names=true', signal)
+      .then(rows => rows.map(({ domain, title }) => ({ id: domain, name: title }))),
   });
   const currentDomain = useQuery({
     queryKey: ['snapshot-domain', requestedDomain],
@@ -431,7 +432,7 @@ export function SnapshotReader() {
     enabled: isolated,
     queryFn: async ({ signal }): Promise<Domain> => {
       const id = requestedDomain!;
-      const { title } = await read<{ title: string }>(base + '/' + encodeURIComponent(id) + '/domain-settings', signal);
+      const { title } = await read<{ title: string }>(domainBase + encodeURIComponent(id) + '?published_only=true', signal);
       return { id, name: title || id };
     },
   });

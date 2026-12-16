@@ -57,8 +57,13 @@ def task_view(row):
     for key in ("result", "error"):
         value = task.pop(key)
         if value is not None:
-            task[key] = json.loads(value)
-    if task["total"] is not None:
+            try:
+                task[key] = json.loads(value)
+            except (ValueError, TypeError):
+                logger.warning("Build task %s has an invalid %s field", task["id"], key)
+                if key == "error" and isinstance(value, str):
+                    task[key] = value
+    if task["total"] is not None and task["processed"] is not None:
         task["remaining"] = task["total"] - task["processed"]
     if task["status"] in {"failed", "interrupted"} and task["stage"] in {
         "publish_copy", "publish_validate", "publish_install",

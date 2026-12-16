@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from . import folders
 from .config import load_settings
-from .configuration import ensure_domain, set_title
+from .configuration import ensure_domain
 from .storage import CONFIG_DB, connection, domains, published_snapshot, reader
 
 
@@ -263,15 +263,12 @@ def dimension_settings(domain, folder):
         try:
             with config_reader() as c:
                 if c is not None:
-                    view = folders.folder_view(c, domain, folder)
-                    aggregation, properties, sort = view["aggregation"], view["properties"], view["sort"]
+                    view = folders.subject_view(c, domain, folder)
                     params = c.execute("SELECT min_group_size FROM kb_domain_config WHERE domain=?", (domain,)).fetchone()
                     record = {
-                        "aggregation": (aggregation["fields"] if aggregation["configured"]
-                                        else aggregation["inherit_fields"]),
-                        "properties": (properties["fields"] if properties["configured"]
-                                       else properties["inherit_fields"]) or None,
-                        "sort": {"field": sort["effective"], "order": sort["effective_order"]},
+                        "aggregation": view["effective_aggregation_fields"],
+                        "properties": view["effective_property_fields"] or None,
+                        "sort": {"field": view["effective_sort_field"], "order": view["effective_sort_order"]},
                         "min_group_size": params[0] if params else 1,
                     }
         except sqlite3.Error as exc:
@@ -362,35 +359,7 @@ def published_domains(include_names: bool = False):
     with config_reader() as db:
         if db is not None:
             names.update({row["domain"]: row["title"] for row in db.execute("SELECT domain,title FROM kb_domain_config")})
-    return [{"id": domain, "name": names.get(domain) or domain} for domain in ids]
-
-
-class KnowledgeDomainSettings(BaseModel):
-    title: str = Field(min_length=1, max_length=120)
-
-
-@router.get("/{domain}/domain-settings")
-def domain_settings(domain: str):
-    with reader(domain):
-        pass
-    with config_reader() as db:
-        if db is not None:
-            row = db.execute("SELECT title FROM kb_domain_config WHERE domain=?", (domain,)).fetchone()
-            if row and row["title"] is not None:
-                return {"title": row["title"]}
-    return {"title": domain}
-
-
-@router.put("/{domain}/domain-settings")
-def save_domain_settings(domain: str, settings: KnowledgeDomainSettings):
-    with reader(domain):
-        pass
-    title = settings.title.strip()
-    if not title:
-        raise HTTPException(422, "业务域名称不能为空")
-    with connection() as db:
-        set_title(db, domain, title)
-    return {"title": title}
+    return [{"domain": domain, "title": names.get(domain) or domain} for domain in ids]
 
 
 @router.get("/{domain}/directory")

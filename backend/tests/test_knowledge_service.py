@@ -57,7 +57,7 @@ def test_configuration_and_atomic_publication(tmp_path, knowledge_client):
         db.executescript("""
             PRAGMA user_version=3;
             CREATE TABLE folders(id,parent_id,title,frontmatter,body_md);
-            INSERT INTO folders(id,title) VALUES ('/','Root'),('/staff','Staff');
+            INSERT INTO folders(id,title) VALUES ('/','Root'),('/staff','Staff'),('/staff/east','East'),('/projects','Projects');
             CREATE TABLE nodes(id,title,type,folder_id,body_md,frontmatter);
             CREATE TABLE edges(source,target,type);
             CREATE VIRTUAL TABLE search_fts USING fts5(id,kind,title,tags,body);
@@ -65,23 +65,46 @@ def test_configuration_and_atomic_publication(tmp_path, knowledge_client):
     db.close()
     domain = "/api/domain/test"
     base = "/api/knowledge/domains/test"
-    assert client.post(domain, json={"page_title": "Example"}).status_code == 201
+    for invalid in ({"page_title": "old"}, {"config": {"pageTitle": "old"}}, {"layout": {}},
+                    {"title": " "}, {"title": None}, {"aggregation_min_group_size": True}):
+        assert client.post(domain, json=invalid).status_code == 422
+    created = client.post(domain, json={"title": " Example ", "aggregation_min_group_size": 3})
+    assert created.status_code == 201
+    assert created.json() == {"domain": "test", "title": "Example", "aggregation_min_group_size": 3}
+    assert client.get("/api/domains").json() == {"domains": [created.json()], "count": 1}
+    assert client.post("/api/domain/no-body").json()["title"] == "no-body"
+    assert client.delete("/api/domain/no-body").is_success
     assert client.get("/api/knowledge/domains").json() == []
+    assert client.get(domain + "?published_only=true").status_code == 404
     assert client.put(base + "/snapshot", content=source.read_bytes()).is_success
-    assert client.put(domain, json={"page_title": "Updated", "aggregation": {"default": ["status"]}}).is_success
-    assert client.get(base + "/domain-settings").json() == {"title": "Updated"}
-
-    response = client.put(domain, json={"pageTitle": "U3 title"})
-    assert response.is_success
-    assert response.json()["domain_info"]["page_title"] == "U3 title"
-    assert response.json()["warnings"] == []
-    assert client.get(base + "/domain-settings").json() == {"title": "U3 title"}
-    assert client.put(domain, json={"pageTitle": "Same", "page_title": "Same"}).is_success
-    assert client.put(domain, json={"pageTitle": "One", "page_title": "Two"}).status_code == 422
-    assert client.get(base + "/domain-settings").json() == {"title": "Same"}
-    folder = domain + "/_folder/staff"
-    assert client.put(folder, json={"aggregation": {"fields": ["team"]}}).is_success
-    assert client.delete(folder).json()["aggregation"]["inherit_fields"] == ["status"]
+    updated = client.put(domain, json={"title": "Updated"}).json()
+    assert updated == {**created.json(), "title": "Updated"}
+    for invalid in ({}, {"pageTitle": "old"}, {"title": "ignored", "folder_depth": 2},
+                    {"aggregation": {"default": ["status"]}}, {"aggregation_min_group_size": 0}):
+        assert client.put(domain, json=invalid).status_code == 422
+    assert client.get(domain + "?published_only=true").json() == updated
+    assert client.get("/api/knowledge/domains?include_names=true").json() == [{"domain": "test", "title": "Updated"}]
+    root = domain + "/subject/"
+    assert client.put(root, json={"aggregation_fields": ["status"]}).is_success
+    staff = root + "staff"
+    assert client.get(staff).json()["effective_aggregation_fields"] == ["status"]
+    fields = {"aggregation_fields": ["team", "role"], "property_fields": ["name"], "sort_field": "name"}
+    assert client.put(staff, json=fields).json()["effective_aggregation_fields"] == ["team", "role"]
+    assert client.put(staff, json={"sort_order": "desc"}).json()["sort_order"] == "desc"
+    assert client.get(root).json()["aggregation_fields"] == ["status"]
+    assert client.get(staff + "/east").json()["effective_aggregation_fields"] == ["team", "role"]
+    assert client.get(root + "projects").json()["effective_aggregation_fields"] == ["status"]
+    assert api.dimension_settings("test", "/staff/east") == {
+        "aggregation": ["team", "role"], "properties": ["name"],
+        "sort": {"field": "name", "order": "desc"}, "min_group_size": 3,
+    }
+    assert client.get(domain).json() == updated
+    for invalid in ({"aggregation_fields": ["team", " team "]}, {"property_fields": None},
+                    {"title": "bad"}, {"aggregation_fields": [], "sort_field": None, "sort_order": "asc"}):
+        assert client.put(staff, json=invalid).status_code == 422
+    assert client.get(staff).json()["aggregation_fields"] == ["team", "role"]
+    assert client.put(staff, json={"aggregation_fields": []}).json()["property_fields"] == ["name"]
+    assert client.delete(staff).json()["effective_aggregation_fields"] == ["status"]
     revision = storage.snapshot_path("test")
     assert revision.name == "test.sqlite"
     assert client.put(base + "/snapshot", content=b"invalid").status_code == 422
@@ -98,8 +121,8 @@ def test_build_from_markdown_and_restore_previous_revision_on_failure(knowledge_
     note.write_text("# Example\n\ncontent before rebuild", encoding="utf8")
     base = "/api/knowledge/domains/demo-build"
 
-    def build(url):
-        response = client.post(url, json={"verify_content": True})
+    def build(url, *, verify_content=True):
+        response = client.post(url, json={"verify_content": True} if verify_content else {})
         assert response.status_code == 202
         status_url = f"{base}/build/{response.json()['id']}"
         deadline = time.monotonic() + 5
@@ -110,7 +133,8 @@ def test_build_from_markdown_and_restore_previous_revision_on_failure(knowledge_
             time.sleep(0.02)
         pytest.fail("DeepScope build did not finish")
 
-    assert build("/api/domain/demo-build/build")["status"] == "succeeded"
+    assert client.post("/api/domain/unknown/build", json={}).status_code == 404
+    assert build("/api/domain/demo-build/build", verify_content=False)["status"] == "succeeded"
     assert client.get("/api/domain/demo-build/status").json()["status"] == "succeeded"
     assert "content before rebuild" in client.get(base + "/page", params={"id": "note"}).text
     revision = storage.snapshot_path("demo-build")
@@ -147,3 +171,17 @@ def test_build_from_markdown_and_restore_previous_revision_on_failure(knowledge_
     assert storage.snapshot_path("demo-build") == revision
     assert list(storage.SNAPSHOTS.glob("*.sqlite")) == [revision]
     assert "content after rebuild" in client.get(base + "/page", params={"id": "note"}).text
+
+def test_active_task_with_legacy_error_returns_conflict(knowledge_client):
+    client, input_dir = knowledge_client
+    (input_dir / "demo").mkdir(parents=True)
+    with storage.connection() as db:
+        db.execute("""INSERT INTO build_tasks (id,domain,status,queued_at,log_file,result,error,total)
+            VALUES ('legacy','demo','queued','2026-01-01','old.log','malformed','legacy error',10)""")
+
+    response = client.post("/api/domain/demo/build", json={})
+    assert response.status_code == 409
+    assert response.json()["detail"]["id"] == "legacy"
+    tasks = client.get("/api/tasks", params={"status": "all"}).json()["tasks"]
+    assert tasks[0]["error"] == "legacy error"
+    assert "result" not in tasks[0]

@@ -1,4 +1,6 @@
-# DeepScope API 文档
+# DeepScope 通用图谱 API 文档
+
+Markdown 知识库服务的业务域与主体配置见[知识库配置接口](./知识库配置接口.md)。本文的通用图谱使用独立后端。
 
 本文档描述图谱追踪应用 DeepScope 的后端需实现的全部 HTTP 接口、数据模型及前端 URL 入参规范。
 
