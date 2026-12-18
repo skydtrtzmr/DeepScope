@@ -364,7 +364,7 @@ sudo systemctl stop deepscope.service
 | `data_dir` | 存放主库 `knowledge.db`、正式快照 `snapshots/<业务域>.sqlite` 和构建日志 `build-logs/`。 |
 | `frontend_home_path` | 仅控制自带服务访问 `/` 时的首页。默认 `/deepscope/index.html?knowledge=`，也可用 `/deepscope/index.html?graph`。旧链接的查询参数优先。 |
 | `frontend_dir` | 前端构建产物目录，默认为 `frontend/dist/`。 |
-| `attachments` | 附件目录和 URL 前缀，当前配置将 `FileAssets/` 映射到 `/FileAssets/`。省略该项可关闭附件服务。 |
+| `attachments` | 附件目录和 URL 前缀，当前配置将 `input/FileAssets/` 映射到 `/FileAssets/`。省略该项可关闭附件服务。 |
 
 相对路径以配置文件所在目录为准。`DEEPSCOPE_CONFIG` 可指定配置文件，`DEEPSCOPE_INPUT_DIR` 和 `DEEPSCOPE_DATA_DIR` 可覆盖对应目录。业务域标题、聚合、属性展示与排序通过 API 写入主 SQLite。
 

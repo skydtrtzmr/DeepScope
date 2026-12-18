@@ -1,3 +1,4 @@
+import gzip
 import json
 import sqlite3
 import time
@@ -26,6 +27,31 @@ def knowledge_client(tmp_path, monkeypatch):
         yield client, input_dir
 
 
+def test_u3_request_log(knowledge_client, tmp_path):
+    client, _ = knowledge_client
+    logs = tmp_path / "data" / "u3-logs"
+    logs.mkdir(exist_ok=True)
+    previous = logs / "2000-01-01.log"
+    previous.write_bytes(b"old log\n")
+    domain = "/api/domain/sales"
+    body = {"title": "销售管理"}
+    created = client.post(domain, json=body)
+    failed = client.put(domain + "/subject/员工?debug=1&pwd=secret", json={"sort_order": "bad"})
+    missing = client.post(domain + "/build", json={})
+    client.get("/api/knowledge/domains")
+    assert not previous.exists()
+    assert gzip.decompress((logs / "2000-01-01.log.gz").read_bytes()) == b"old log\n"
+    current, = logs.glob("*.log")
+    text = current.read_text(encoding="utf8")
+    assert "secret" not in text
+    create, update, build = map(json.loads, text.splitlines())
+    assert create["method"] == "POST" and create["request"] == body
+    assert create["status"] == 201 and create["response"] == created.json()
+    assert update["path"] == domain + "/subject/员工" and update["query"]["debug"] == "1"
+    assert update["status"] == 422 and update["response"] == failed.json()
+    assert build["request"] == {} and build["status"] == 404 and build["response"] == missing.json()
+
+
 def test_quartz_domain_home_links(knowledge_client, tmp_path):
     from fastapi import FastAPI
     from knowledge.app import RootFiles
@@ -48,6 +74,20 @@ def test_quartz_domain_home_links(knowledge_client, tmp_path):
             assert site.get(url, follow_redirects=False).status_code == 404
         assert site.get("/index.html").text == "home"
     assert client.get("/api/knowledge/domains").json() == ["wte-train"]
+
+
+def test_subject_before_publication(knowledge_client):
+    client, _ = knowledge_client
+    domain = "/api/domain/prebuild"
+    subject = domain + "/subject/部门/员工"
+    fields = {"aggregation_fields": ["岗位"], "property_fields": ["姓名"]}
+    assert client.put(subject, json=fields).status_code == 404
+    assert client.post(domain, json={}).status_code == 201
+    assert client.put(subject, json=fields).status_code == 200
+    assert client.get(subject + "/east").json()["effective_aggregation_fields"] == ["岗位"]
+    for path in ("a/%2E%2E/b", "a/%2E/b", "a//b", "a%5Cb"):
+        assert client.put(domain + "/subject/" + path, json=fields).status_code == 422
+    assert client.delete(subject).json()["property_fields"] == []
 
 
 def test_configuration_and_atomic_publication(tmp_path, knowledge_client):
@@ -76,7 +116,10 @@ def test_configuration_and_atomic_publication(tmp_path, knowledge_client):
     assert client.delete("/api/domain/no-body").is_success
     assert client.get("/api/knowledge/domains").json() == []
     assert client.get(domain + "?published_only=true").status_code == 404
+    assert client.put(domain + "/subject/staff", json={"property_fields": ["name"]}).is_success
     assert client.put(base + "/snapshot", content=source.read_bytes()).is_success
+    assert api.dimension_settings("test", "/staff")["properties"] == ["name"]
+    assert client.put(domain + "/subject/new", json={"sort_field": "name"}).is_success
     updated = client.put(domain, json={"title": "Updated"}).json()
     assert updated == {**created.json(), "title": "Updated"}
     for invalid in ({}, {"pageTitle": "old"}, {"title": "ignored", "folder_depth": 2},

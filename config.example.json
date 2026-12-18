@@ -18,7 +18,7 @@
     ]
   },
   "attachments": {
-    "directory": "./FileAssets/",
+    "directory": "./input/FileAssets/",
     "url_path": "FileAssets"
   }
 }

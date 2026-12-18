@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
 
 from .configuration import ensure_subject, normalize_folder
-from .storage import connection, reader, require_domain
+from .storage import connection, require_domain
 
 SECTIONS = ("aggregation", "properties")
 
@@ -140,18 +140,6 @@ def subject_view(c, domain, subject):
     return view
 
 
-def _require_folder(domain, folder):
-    if not folder:
-        return
-    try:
-        with reader(domain) as db:
-            exists = db.execute("SELECT 1 FROM folders WHERE id=?", ("/" + folder,)).fetchone() is not None
-    except HTTPException as exc:
-        raise HTTPException(422, f"目录无法校验（{exc.detail}）：{folder}") from exc
-    if not exists:
-        raise HTTPException(422, f"目录不存在：{folder}")
-
-
 # ---- endpoint handlers (registered in app.py) ----
 
 @router.get("/{subject:path}", response_model=SubjectInfo)
@@ -169,7 +157,8 @@ def update_subject(domain: str, subject: str, body: SubjectChange):
     with connection() as db:
         db.execute("BEGIN IMMEDIATE")
         require_domain(db, domain)
-        _require_folder(domain, subject)
+        if subject and any(part in ("", ".", "..") or "\\" in part or "\x00" in part for part in subject.split("/")):
+            raise HTTPException(422, "主体路径无效")
         if body.aggregation_fields is not None:
             _set_section(db, domain, subject, "aggregation", body.aggregation_fields)
         if body.property_fields is not None:
