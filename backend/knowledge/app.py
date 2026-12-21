@@ -1,6 +1,12 @@
 """Standalone Markdown knowledge service."""
+import gzip
+import json
+import logging
+import shutil
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
+from threading import Lock
 from urllib.parse import urlencode
 
 from anyio import to_thread
@@ -9,11 +15,93 @@ from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import api, builds, config_workbench, domains, folders
+from . import api, builds, config_workbench, domains, folders, storage
 from .publication import publish
 from .attachments import attachment_router
 from .config import load_settings
 from .storage import connection, current_publication, initialize, valid_domain
+
+
+_log_lock = Lock()
+_last_log = None
+_sensitive = {"pwd", "password", "token", "access_token", "authorization", "api_key", "secret"}
+
+
+def _redact(fields):
+    # FastAPI 校验错误可能通过 detail[].input 回显被拒绝的字段值。
+    if "input" in fields and isinstance(fields.get("loc"), list) and any(
+        str(part).lower() in _sensitive for part in fields["loc"]
+    ):
+        fields["input"] = "***"
+    return {key: "***" if key.lower() in _sensitive else value for key, value in fields.items()}
+
+
+def _payload(data):
+    if not data:
+        return None
+    try:
+        return json.loads(data, object_hook=_redact)
+    except ValueError:
+        return data.decode("utf8", errors="replace")
+
+
+def _write_u3_log(record):
+    global _last_log
+    with _log_lock:
+        directory = storage.CONFIG_DB.parent / "u3-logs"
+        now = datetime.now().astimezone()
+        current = directory / f"{now.date()}.log"
+        directory.mkdir(exist_ok=True)
+        with current.open("a", encoding="utf8") as stream:
+            stream.write(json.dumps({"time": now.isoformat(), **record}, ensure_ascii=False) + "\n")
+        if current == _last_log:
+            return
+        for old in directory.glob("????-??-??.log"):
+            if old.name >= current.name:
+                continue
+            temp = old.with_suffix(".log.gz.tmp")
+            with old.open("rb") as source, gzip.open(temp, "wb") as target:
+                shutil.copyfileobj(source, target)
+            temp.replace(old.with_suffix(".log.gz"))
+            old.unlink()
+        _last_log = current
+
+
+class U3RequestLog:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or not scope["path"].startswith("/api/domain/"):
+            return await self.app(scope, receive, send)
+        request = Request(scope)
+        incoming, outgoing = bytearray(), bytearray()
+        status = 500
+
+        async def read():
+            message = await receive()
+            if message["type"] == "http.request":
+                incoming.extend(message.get("body", b""))
+            return message
+
+        async def write(message):
+            nonlocal status
+            if message["type"] == "http.response.start":
+                status = message["status"]
+            elif message["type"] == "http.response.body":
+                outgoing.extend(message.get("body", b""))
+            await send(message)
+
+        try:
+            await self.app(scope, read, write)
+        finally:
+            try:
+                await to_thread.run_sync(_write_u3_log, {
+                    "method": request.method, "path": scope["path"], "query": _redact(request.query_params),
+                    "request": _payload(incoming), "status": status, "response": _payload(outgoing),
+                })
+            except Exception:
+                logging.getLogger(__name__).exception("写入 U3 联调日志失败")
 
 
 @asynccontextmanager
@@ -25,6 +113,7 @@ async def lifespan(app):
 
 settings = load_settings()
 app = FastAPI(title="DeepScope Markdown 知识库", lifespan=lifespan)
+app.add_middleware(U3RequestLog)
 app.include_router(domains.router)
 app.include_router(folders.router)
 app.include_router(api.router)

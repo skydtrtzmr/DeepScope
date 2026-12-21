@@ -38,13 +38,15 @@ def test_u3_request_log(knowledge_client, tmp_path):
     created = client.post(domain, json=body)
     failed = client.put(domain + "/subject/员工?debug=1&pwd=secret", json={"sort_order": "bad"})
     missing = client.post(domain + "/build", json={})
+    client.put(domain, json={"password": "secret"})
     client.get("/api/knowledge/domains")
     assert not previous.exists()
     assert gzip.decompress((logs / "2000-01-01.log.gz").read_bytes()) == b"old log\n"
     current, = logs.glob("*.log")
     text = current.read_text(encoding="utf8")
     assert "secret" not in text
-    create, update, build = map(json.loads, text.splitlines())
+    create, update, build, rejected = map(json.loads, text.splitlines())
+    assert rejected["status"] == 422 and rejected["request"]["password"] == "***"
     assert create["method"] == "POST" and create["request"] == body
     assert create["status"] == 201 and create["response"] == created.json()
     assert update["path"] == domain + "/subject/员工" and update["query"]["debug"] == "1"
