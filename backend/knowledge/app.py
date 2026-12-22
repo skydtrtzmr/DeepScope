@@ -104,6 +104,33 @@ class U3RequestLog:
                 logging.getLogger(__name__).exception("写入 U3 联调日志失败")
 
 
+class ServiceRequestLog:
+    """Record API outcomes without query strings or request bodies."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or not scope["path"].startswith("/api/"):
+            return await self.app(scope, receive, send)
+        status = 500
+
+        async def record_status(message):
+            nonlocal status
+            if message["type"] == "http.response.start":
+                status = message["status"]
+            await send(message)
+
+        try:
+            await self.app(scope, receive, record_status)
+        finally:
+            logging.getLogger("knowledge.http").log(
+                logging.WARNING if status >= 400 else logging.INFO,
+                "HTTP %s %s status=%s", scope["method"], scope["path"], status,
+                extra={"http_method": scope["method"]},
+            )
+
+
 @asynccontextmanager
 async def lifespan(app):
     initialize()
@@ -113,6 +140,7 @@ async def lifespan(app):
 
 settings = load_settings()
 app = FastAPI(title="DeepScope Markdown 知识库", lifespan=lifespan)
+app.add_middleware(ServiceRequestLog)
 app.add_middleware(U3RequestLog)
 app.include_router(domains.router)
 app.include_router(folders.router)

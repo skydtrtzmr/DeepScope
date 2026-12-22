@@ -7,7 +7,6 @@ import logging
 import shutil
 from time import monotonic
 from typing import Literal
-from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
@@ -35,6 +34,14 @@ def timestamp():
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 
 
+def log_line(path, stage, *, detail=None):
+    fields = [datetime.now().astimezone().isoformat(timespec="seconds"), f"stage={stage}"]
+    if detail is not None:
+        fields.append(json.dumps(detail, ensure_ascii=False))
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write(" ".join(fields) + "\n")
+
+
 def initialize():
     with storage.connection() as db:
         db.execute("BEGIN IMMEDIATE")
@@ -48,8 +55,10 @@ def initialize():
             ON build_tasks(domain) WHERE status IN ('queued', 'running', 'cancelling')""")
         db.execute("DROP INDEX IF EXISTS one_active_build_per_domain")
         db.execute("CREATE INDEX IF NOT EXISTS build_tasks_domain_history ON build_tasks(domain, queued_at DESC)")
-        db.execute("""UPDATE build_tasks SET status='interrupted', finished_at=?, error=?
+        interrupted = db.execute("""UPDATE build_tasks SET status='interrupted', finished_at=?, error=?
             WHERE status IN ('queued', 'running', 'cancelling')""", (timestamp(), json.dumps("服务在任务完成前停止")))
+        if interrupted.rowcount:
+            logger.warning("Marked %s unfinished build tasks as interrupted after restart", interrupted.rowcount)
 
 
 def task_view(row):
@@ -184,6 +193,7 @@ def run_job(job_id, domain, source, verify_content, log_file):
                                  (timestamp(), job_id)).rowcount
         if not claimed:
             return
+        logger.info("Build %s started domain=%s log=%s", job_id, domain, log_file)
         progress("started", detail={"domain": domain, "job_id": job_id})
         result = build_and_publish(job_id, domain, source, verify_content, progress, check_cancel)
         if not result["published"]:
@@ -191,6 +201,7 @@ def run_job(job_id, domain, source, verify_content, log_file):
                 db.execute("BEGIN IMMEDIATE")
                 finish_task(db, job_id, "succeeded", result=result)
         progress("succeeded", detail=result)
+        logger.info("Build %s succeeded domain=%s log=%s", job_id, domain, log_file)
     except Exception as exc:
         error = exc.detail if isinstance(exc, HTTPException) else str(exc)
         with storage.connection() as db:
@@ -199,8 +210,9 @@ def run_job(job_id, domain, source, verify_content, log_file):
             finish_task(db, job_id, "cancelled" if cancelled else "failed", error=None if cancelled else error)
         if cancelled:
             progress("cancelled")
+            logger.info("Build %s cancelled domain=%s log=%s", job_id, domain, log_file)
         else:
-            logger.exception("Knowledge snapshot build failed for %s", domain)
+            logger.exception("Build %s failed domain=%s log=%s", job_id, domain, log_file)
             progress("failed", detail={"error": error})
 
 
@@ -214,19 +226,46 @@ def start_build(domain: str, request: BuildRequest | None = None):
     if source.parent != root or source.name != domain or not source.is_dir():
         raise HTTPException(404, "业务域 Markdown 目录不存在")
 
-    job_id = uuid4().hex
-    log_file = f"build-logs/{domain}/{job_id}.log"
-    with storage.connection() as db:
-        db.execute("BEGIN IMMEDIATE")
-        require_idle(db, domain)
-        db.execute("INSERT INTO build_tasks (id, domain, status, queued_at, log_file) VALUES (?, ?, 'queued', ?, ?)",
-                   (job_id, domain, timestamp(), log_file))
-        task = db.execute("SELECT * FROM build_tasks WHERE id=?", (job_id,)).fetchone()
+    created_path = None
+    try:
+        with storage.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            require_idle(db, domain)
+            base = datetime.now().astimezone().strftime("%Y%m%d-%H%M%S")
+            sequence = 1
+            while True:
+                job_id = f"{base}-{sequence:02d}"
+                log_file = f"logs/tasks/task-{job_id}.log"
+                log_path = storage.CONFIG_DB.parent / log_file
+                if not db.execute("SELECT 1 FROM build_tasks WHERE id=?", (job_id,)).fetchone() and not log_path.exists():
+                    break
+                sequence += 1
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            with log_path.open("x", encoding="utf-8") as stream:
+                stream.write(f"{datetime.now().astimezone().isoformat(timespec='seconds')} stage=queued "
+                             f"{json.dumps({'domain': domain, 'job_id': job_id}, ensure_ascii=False)}\n")
+            created_path = log_path
+            db.execute("INSERT INTO build_tasks (id, domain, status, queued_at, log_file) VALUES (?, ?, 'queued', ?, ?)",
+                       (job_id, domain, timestamp(), log_file))
+            task = db.execute("SELECT * FROM build_tasks WHERE id=?", (job_id,)).fetchone()
+    except Exception as exc:
+        if created_path is not None:
+            created_path.unlink(missing_ok=True)
+        if isinstance(exc, HTTPException):
+            raise
+        logger.exception("Cannot accept build for domain=%s", domain)
+        raise HTTPException(503, detail={"message": "无法创建构建任务", "domain": domain}) from exc
+    logger.info("Build %s queued domain=%s log=%s", job_id, domain, log_file)
     try:
         executor.submit(run_job, job_id, domain, source, request.verify_content if request else False, log_file)
     except RuntimeError as exc:
         with storage.connection() as db:
             finish_task(db, job_id, "failed", error=str(exc))
+        try:
+            log_line(log_path, "failed", detail={"error": str(exc)})
+        except OSError:
+            logger.exception("Cannot write build submission failure to %s", log_file)
+        logger.exception("Build %s submission failed domain=%s log=%s", job_id, domain, log_file)
         raise HTTPException(503, detail={"message": "无法提交构建任务", "domain": domain, "id": job_id}) from exc
     return task_view(task)
 
@@ -240,6 +279,11 @@ def cancel_task(job_id: str):
             raise HTTPException(404, "构建任务不存在")
         if task["status"] == "queued":
             finish_task(db, job_id, "cancelled")
+            try:
+                log_line(storage.CONFIG_DB.parent / task["log_file"], "cancelled")
+            except OSError:
+                logger.exception("Cannot write cancellation to build log %s", task["log_file"])
+            logger.info("Build %s cancelled while queued domain=%s log=%s", job_id, task["domain"], task["log_file"])
         elif task["status"] == "running":
             db.execute("UPDATE build_tasks SET status='cancelling' WHERE id=?", (job_id,))
         elif task["status"] not in {"cancelling", "cancelled"}:

@@ -1,5 +1,6 @@
 import gzip
 import json
+import re
 import sqlite3
 import time
 
@@ -165,11 +166,20 @@ def test_build_from_markdown_and_restore_previous_revision_on_failure(knowledge_
     note = source / "note.md"
     note.write_text("# Example\n\ncontent before rebuild", encoding="utf8")
     base = "/api/knowledge/domains/demo-build"
+    task_ids = set()
 
     def build(url, *, verify_content=True):
         response = client.post(url, json={"verify_content": True} if verify_content else {})
         assert response.status_code == 202
-        status_url = f"{base}/build/{response.json()['id']}"
+        accepted = response.json()
+        assert re.fullmatch(r"\d{8}-\d{6}-\d{2,}", accepted["id"])
+        assert accepted["id"] not in task_ids
+        task_ids.add(accepted["id"])
+        assert accepted["log_file"] == f"logs/tasks/task-{accepted['id']}.log"
+        task_log = storage.CONFIG_DB.parent / accepted["log_file"]
+        assert task_log.is_file()
+        assert "stage=queued" in task_log.read_text(encoding="utf8")
+        status_url = f"{base}/build/{accepted['id']}"
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
             job = client.get(status_url).json()
