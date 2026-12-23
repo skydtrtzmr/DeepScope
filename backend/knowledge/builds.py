@@ -1,5 +1,6 @@
 """Build and publish a domain snapshot from its Markdown files."""
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
@@ -110,12 +111,25 @@ def build_and_publish(job_id, domain, source, verify_content, progress, check_ca
     with storage.connection() as db:
         previous = storage.current_publication(db, domain)
     filename = storage.snapshot_filename(domain)
-    staging = storage.SNAPSHOTS / ".staging" / sha256(domain.encode("utf-8")).hexdigest()
+    # A different published generation or source must never reuse stale rows.
+    identity = json.dumps([domain, str(source.resolve()), previous["generation"] if previous else None])
+    staging = storage.SNAPSHOTS / ".staging" / sha256(identity.encode()).hexdigest()
     staging.mkdir(parents=True, exist_ok=True)
+    try:
+        return _build_staged(job_id, domain, source, verify_content, progress, check_cancel,
+                             previous, filename, staging)
+    finally:
+        # A failed publication leaves a non-empty directory for retry.
+        with suppress(OSError):
+            staging.rmdir()
+
+
+def _build_staged(job_id, domain, source, verify_content, progress, check_cancel,
+                  previous, filename, staging):
     target = staging / filename
     recovering = target.is_file()
     if recovering:
-        progress("reuse_staging")
+        progress("reuse_staging", detail={"verify_content": verify_content})
     elif previous:
         progress("copy_baseline")
         baseline = staging / ".baseline.tmp"
@@ -124,8 +138,14 @@ def build_and_publish(job_id, domain, source, verify_content, progress, check_ca
             baseline.replace(target)
         finally:
             discard_temporary_file(baseline)
-    result = build_snapshot(source, staging, verify_content=verify_content or recovering, progress=progress,
-                            check_cancel=check_cancel)
+    try:
+        result = build_snapshot(source, staging, verify_content=verify_content, progress=progress,
+                                check_cancel=check_cancel)
+    except Exception:
+        # A rolled-back first attempt contains no unpublished work.
+        if not recovering:
+            discard_temporary_file(target)
+        raise
     if previous and previous["revision"] == filename and not recovering and not result["published"]:
         discard_temporary_file(target)
         return {**result, "snapshot": filename}
@@ -164,14 +184,16 @@ def run_job(job_id, domain, source, verify_content, log_file):
         now = monotonic()
         terminal = stage in {"succeeded", "failed", "cancelled"}
         if not terminal:
-            check_cancel(force=stage != "files")
-        if stage == "files" and 0 < processed < total and now - last_write < 1:
+            check_cancel(force=processed is None or processed == 0)
+        if processed is not None and 0 < processed < total and now - last_write < 1:
             return
         last_write = now
         if not terminal:
+            file_stage = stage in {"prepare", "files"}
             with storage.connection() as db:
                 db.execute("""UPDATE build_tasks SET stage=?, processed=COALESCE(?, processed),
-                    total=COALESCE(?, total) WHERE id=? AND status='running'""", (stage, processed, total, job_id))
+                    total=COALESCE(?, total) WHERE id=? AND status='running'""",
+                    (stage, processed if file_stage else None, total if file_stage else None, job_id))
         if not log_available:
             return
         log_timestamp = datetime.now().astimezone().isoformat(timespec="seconds")
@@ -235,7 +257,11 @@ def start_build(domain: str, request: BuildRequest | None = None):
             sequence = 1
             while True:
                 job_id = f"{base}-{sequence:02d}"
-                log_file = f"logs/tasks/task-{job_id}.log"
+                filename = f"{domain}-{job_id}.log"
+                # A valid domain alone may use up to 248 UTF-8 bytes.
+                if len(filename.encode("utf-8")) > 255:
+                    filename = f"{domain}/{job_id}.log"
+                log_file = f"logs/tasks/{filename}"
                 log_path = storage.CONFIG_DB.parent / log_file
                 if not db.execute("SELECT 1 FROM build_tasks WHERE id=?", (job_id,)).fetchone() and not log_path.exists():
                     break

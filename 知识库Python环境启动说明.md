@@ -29,10 +29,24 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r backend/knowledge/requirements.txt
 ```
 
-启动服务：
+在 64 位 Windows 上使用 64 位 CPython，直接启动，无需激活虚拟环境。
+
 ```powershell
 .\.venv\Scripts\python.exe start.py
 ```
+
+首次启动或更新 `DeepScope.cs` 后，脚本用 .NET Framework 4.x 自带的 C# 编译器生成 `.venv\Scripts\DeepScope.exe`。任务管理器中监听端口的进程为 `DeepScope.exe`，启动它的 Python 进程会等待服务退出。
+
+在项目目录下打开另一个 PowerShell 或 CMD 窗口，按需执行以下命令。脚本按可执行文件完整路径匹配当前项目。
+
+| 操作 | 命令 |
+| --- | --- |
+| 启动 | `.\DeepScope.cmd` |
+| 查看 PID、路径和启动时间 | `.\DeepScope.cmd status` |
+| 强制停止 | `.\DeepScope.cmd stop` |
+| 强制停止后在当前窗口重新启动 | `.\DeepScope.cmd restart` |
+
+正常停服优先在原窗口按 Ctrl+C。强制停止会中断正在处理的请求或构建。缺少编译器且没有可用启动器时，服务以 `python.exe` 运行，上述管理命令无法识别它，请在原窗口按 Ctrl+C。
 
 ### **Linux / macOS**
 
@@ -69,4 +83,4 @@ python3 -m venv .venv
 }
 ```
 
-路径相对于该业务域的根目录。规则用于目录树和目录列表。刷新页面会读取新配置。
+路径相对于该业务域的根目录。规则用于目录树、目录列表和全局图谱。全局图谱按一级目录聚合时排除隐藏目录及其子目录。展开目录、查询关联节点和直接访问文章不受影响。刷新页面会读取新配置。

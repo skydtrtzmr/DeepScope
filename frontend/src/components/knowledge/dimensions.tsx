@@ -1,3 +1,4 @@
+import { wikiLabel } from '@/lib/wiki-label';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useInfiniteQuery, useQueries, useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { Network, X } from 'lucide-react';
@@ -338,7 +339,7 @@ export function DimensionValue({ domain, field, value, scope, path, matchFirstAn
   return (
     <div className="dim-value">
       {path.length > 0 && <nav className="breadcrumb" aria-label="分类路径">
-        <Link domain={domain} to={address(domain, folderId, true)}>{folderTitle}</Link>
+        <Link domain={domain} to={address(domain, folderId, true)}>{wikiLabel(folderTitle)}</Link>
         {path.map(([key, entry], i) => <span key={i} className="breadcrumb-seg">
           <span aria-hidden="true">›</span>
           {i === path.length - 1 ? <span aria-current="page"><small>{key}</small> {label}</span> :
@@ -357,7 +358,7 @@ export function DimensionValue({ domain, field, value, scope, path, matchFirstAn
             <span>共 {data.count} 个实体</span>
             {scope && (
               <span className="dim-scope-chip">
-                来自 {folderTitle}
+                来自 {wikiLabel(folderTitle)}
                 <button type="button" aria-label="清除范围" onClick={() => navigate(dimensionAddress(domain, field, value))}>×</button>
               </span>
             )}
@@ -372,7 +373,7 @@ export function DimensionValue({ domain, field, value, scope, path, matchFirstAn
             ) : data.groups.map(group => (
               <section className="dim-group" key={group.folder}>
                 <h3 className="dim-group-title">
-                  {group.title}
+                  {wikiLabel(group.title)}
                   <span className="dim-group-count">{group.pages.length}</span>
                 </h3>
                 <ClassificationContents domain={domain} folderId={group.folder} path={[[field, value]]} matchFirstAny />

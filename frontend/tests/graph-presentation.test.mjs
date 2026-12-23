@@ -2,7 +2,25 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { projectGraphData, selectionStates } from '../src/lib/graph-presentation.ts';
 import { groupRelatedEntities } from '../src/lib/related-nodes.ts';
-import { formatCanvasDimension, formatCanvasNodeLabel, formatNodeLabel } from '../src/lib/graph-label.ts';
+import { formatCanvasDimension, formatCanvasNodeLabel, formatNodeLabel, nodeValueLabel } from '../src/lib/graph-label.ts';
+
+test('图谱标题、维度和成员显示 WikiLink 别名，保留原始分组值', () => {
+  const value = '[[ID0001|名字A]]';
+  const node = { kind: 'entity', label: value, dimensionHint: { field: '所属客户', value } };
+  assert.equal(formatCanvasNodeLabel(node), '名字A');
+  assert.equal(formatCanvasDimension(node), '[所属客户] 名字A');
+  const group = { kind: 'group', labelInfo: { role: 'dimension-group', subject: value, dimension: '所属客户', value } };
+  assert.equal(formatCanvasNodeLabel(group), '名字A');
+  assert.equal(formatCanvasDimension(group), '[所属客户] 名字A');
+  assert.equal(formatNodeLabel(group), '名字A / 所属客户：名字A');
+  assert.equal(nodeValueLabel(group), '名字A');
+  assert.equal(group.labelInfo.value, value);
+});
+
+test('多个链接独立解析，无别名时显示目标，普通竖线保留', () => {
+  const label = '[[ID1]]、[[ID2| ]]、[[ID3| 公司A|华东 ]] / 编号|车牌|车辆预约';
+  assert.equal(formatCanvasNodeLabel({ kind: 'entity', label }), 'ID1、ID2、公司A|华东 / 编号|车牌|车辆预约');
+});
 
 test('知识库画布和详情标题只显示实体名称，通用图谱可显式开启类别', () => {
   const node = { kind: 'entity', label: '人员-00049', labelInfo: { role: 'entity', subject: '人员', value: '人员-00049' } };

@@ -15,7 +15,7 @@ DeepScope 用一套通用前端同时支持 **Markdown 知识库服务**和**旧
 
 ## 快速启动
 
-解压安装包，按 [Python 启动说明](./知识库Python环境启动说明.md) 安装依赖。在已激活的虚拟环境中运行 `python start.py`，打开 [http://localhost:9766/](http://localhost:9766/)，按 Ctrl+C 停止。自带的 Python 服务同时托管前端和知识库 API，无需单独启动前端。
+解压安装包，按 [Python 启动说明](./知识库Python环境启动说明.md) 安装依赖。Windows 下运行 `.\DeepScope.cmd`，可在任务管理器中按 `DeepScope.exe` 识别服务。其他平台在已激活的虚拟环境中运行 `python start.py`。打开 [http://localhost:9766/](http://localhost:9766/)，按 Ctrl+C 停止。自带的 Python 服务同时托管前端和知识库 API，无需单独启动前端。
 
 使用 Docker 时参阅 [Docker 部署文档](./知识库Docker部署文档.md)。
 
@@ -361,7 +361,7 @@ sudo systemctl stop deepscope.service
 | --- | --- |
 | `listen_addr` | HTTP 监听地址，仓库当前配置为 `0.0.0.0:9766`。 |
 | `input_dir` | Markdown 根目录，按业务域分子目录，例如 `input/wte-train/`。 |
-| `data_dir` | 存放主库 `knowledge.db`、正式快照 `snapshots/<业务域>.sqlite` 和构建日志 `build-logs/`。 |
+| `data_dir` | 存放主库 `knowledge.db`、正式快照 `snapshots/<业务域>.sqlite` 和服务、构建日志 `logs/`。 |
 | `frontend_home_path` | 仅控制自带服务访问 `/` 时的首页。默认 `/deepscope/index.html?knowledge=`，也可用 `/deepscope/index.html?graph`。旧链接的查询参数优先。 |
 | `frontend_dir` | 前端构建产物目录，默认为 `frontend/dist/`。 |
 | `attachments` | 附件目录和 URL 前缀，当前配置将 `input/FileAssets/` 映射到 `/FileAssets/`。省略该项可关闭附件服务。 |
@@ -388,7 +388,7 @@ curl --fail-with-body -X POST http://127.0.0.1:9766/api/knowledge/domains/wte-tr
 curl --fail-with-body http://127.0.0.1:9766/api/knowledge/domains/wte-train/build/JOB_ID
 ```
 
-将 `JOB_ID` 换成第一条请求返回的任务编号。也可通过 `POST /api/domain/{domain}/build` 触发，用 `GET /api/domain/{domain}/status` 查询最近任务。新快照通过校验后才会切换，构建异常时旧版仍可查询。
+将 `JOB_ID` 换成第一条请求返回的任务编号。新任务号使用本地时间加同秒序号，例如 `20261221-135034-01`；旧任务号仍可查询。也可通过 `POST /api/domain/{domain}/build` 触发，用 `GET /api/domain/{domain}/status` 查询最近任务。新快照通过校验后才会切换，构建异常时旧版仍可查询。
 
 每个业务域的正式快照为 `snapshots/<业务域>.sqlite`。发布会先复制和校验 SQLite，再原子替换正式文件。任务状态和日志会区分 `publish_copy`、`publish_validate` 和 `publish_install`。如果发布失败，任务响应会提供重试地址。处理文件占用等原因后，重新提交同域构建即可复用暂存快照里内容未变的 Markdown 记录。已有带版本号的快照仍可读取，该域下次成功发布时切换到固定文件名。已有历史文件保留在磁盘上。
 
@@ -398,12 +398,15 @@ curl --fail-with-body http://127.0.0.1:9766/api/knowledge/domains/wte-train/buil
 
 `POST /api/tasks/JOB_ID/cancel` 取消单个构建。排队任务立即变为 `cancelled`。运行任务先返回 `cancelling`，等工作线程到达下一处检查点才变为 `cancelled`。已经完成的任务返回 `409`。取消会保留当前已发布的快照，其他业务域的构建可继续运行。
 
-任务响应的 `log_file` 是相对于 `data_dir` 的日志路径，格式为 `build-logs/<业务域>/<任务 ID>.log`。任务开始时创建文件，记录开始时间、Markdown 文件总数、已处理数和剩余数。处理文件时最多每秒写入一次进度，阶段切换和任务结果会立即写入。增量构建中检查后跳过的文件也计入已处理数。
+服务日志位于 `data/logs/service.log`，文件达到 10 MiB 后轮转，保留 3 份 gzip 备份。它记录 API 请求状态（不记查询参数或请求体）、服务启动、任务受理及任务结果。控制台显示服务事件、构建状态、写操作（POST、PUT、PATCH、DELETE）和失败的 API 请求；成功的 GET 等读取请求仅写入文件。`data/u3-logs/` 是现有的 U3 接口联调记录，仍单独保留。
+
+任务响应的 `log_file` 是相对于 `data_dir` 的日志路径，新任务格式为 `logs/tasks/<业务域编号>-<任务 ID>.log`，例如 `logs/tasks/test1-20261223-135017-01.log`。若文件名超过 255 个 UTF-8 字节，则使用 `logs/tasks/<业务域编号>/<任务 ID>.log`。成功受理请求前就会创建文件并写入 `queued`，随后记录开始时间、Markdown 文件总数、已处理数和剩余数。处理文件时最多每秒写入一次进度，阶段切换和任务结果会立即写入。增量构建中检查后跳过的文件也计入已处理数。历史任务保留原日志路径。
 
 使用默认的 `data_dir` 时，可以从项目根目录在 PowerShell 中实时查看日志：
 
 ```powershell
-Get-Content -LiteralPath .\data\build-logs\wte-train\JOB_ID.log -Encoding UTF8 -Wait
+Get-Content -LiteralPath .\data\logs\service.log -Encoding UTF8 -Wait
+Get-Content -LiteralPath .\data\logs\tasks\test1-20261223-135017-01.log -Encoding UTF8 -Wait
 ```
 
 ### 迁移旧工作台

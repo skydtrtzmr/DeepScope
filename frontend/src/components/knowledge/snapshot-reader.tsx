@@ -1,3 +1,4 @@
+import { wikiLabel } from '@/lib/wiki-label';
 import { config, type GraphSettings } from '@/lib/app-config';
 import { useGraphPreferences } from './graph-preferences';
 import { pageNode, edgeKey, entityGraph, type Batch } from './graph-data';
@@ -14,6 +15,7 @@ import { AggregationPanel, AggregationPreferences, useAggregation, useAggregatio
 import { LOCAL_GRAPH_NODE_LABEL_FONT_SIZE, LocalGraphExplorer } from './local-graph-explorer';
 import { DirectoryTree } from './directory-tree';
 import { DirectorySidebar } from './directory-sidebar';
+import { RelatedSidebar } from './related-sidebar';
 import { FolderListing } from './folder-listing';
 import { relatedDirectory, type RelatedDirectory } from './related-page-tree';
 import { DimensionValue, FolderScopeGraph } from './dimensions';
@@ -43,7 +45,7 @@ function RelatedList({ tree, domain, directions, defaultOpen, depth = 0 }: {
         {group.field ? <Layers className="dir-icon dir-group-icon" size={14} aria-hidden="true" /> :
           group.id === '标签' ? <Tag className="dir-icon related-subject-icon" size={15} aria-hidden="true" /> :
             <Folder className="dir-icon related-subject-icon" size={15} aria-hidden="true" />}
-        <span className="dir-link" title={group.field ? group.field + '：' + group.title : group.title}>{group.field && group.field + '：'}{group.title}</span>
+        <span className="dir-link" title={(group.field ? group.field + '：' : '') + wikiLabel(group.title)}>{group.field && group.field + '：'}{wikiLabel(group.title)}</span>
         <span className="dir-group-count" aria-label={group.count + ' 个条目'}>{group.count}</span>
       </summary>
       <RelatedList tree={group.children} domain={domain} directions={directions} defaultOpen={defaultOpen} depth={depth + 1} />
@@ -53,7 +55,7 @@ function RelatedList({ tree, domain, directions, defaultOpen, depth = 0 }: {
       return <li key={page.id} className="dir-row related-page-row" style={{ paddingLeft: indent }}>
         <span className="dir-chevron-placeholder" />
         <FileText className="dir-icon" size={15} aria-hidden="true" />
-        <Link className="dir-link" title={page.title} domain={domain} to={address(domain, page.id)}>{page.title}</Link>
+        <Link className="dir-link" title={wikiLabel(page.title)} domain={domain} to={address(domain, page.id)}>{wikiLabel(page.title)}</Link>
         {direction && <span className="related-direction">{direction}</span>}
       </li>;
     })}
@@ -358,7 +360,7 @@ function Reader({ domain, domainName, header, onOpenSearch, globalOpen, onCloseG
       {dimensionView ? (
         <DimensionValue domain={domain} field={location.dimension!} value={location.value!} scope={dimensionScope} path={location.path} matchFirstAny={location.matchFirstAny} />
       ) : body.error ? <p role="alert">{body.error.message}</p> : !page ? <p>正在读取知识页…</p> : <>
-        <h1 className="page-title">{folder && id === '/' ? domainName : page.title}</h1>
+        <h1 className="page-title">{folder && id === '/' ? domainName : wikiLabel(page.title)}</h1>
         <NoteProperties frontmatter={page.frontmatter} displayFields={page.display_fields ?? undefined} domain={domain} link={link} attachmentPrefix={attachmentPrefix} onSearchTag={tag => onOpenSearch('#' + tag)} />
         <article className="knowledge-article">
           <Article source={prepared.source} domain={domain} link={link} ids={prepared.ids} attachmentPrefix={attachmentPrefix} />
@@ -367,9 +369,9 @@ function Reader({ domain, domainName, header, onOpenSearch, globalOpen, onCloseG
       </>}
     </main>
     {hasRight && (
-      <aside className="sidebar right">
+      <RelatedSidebar>
         {!folder && isEntity && page && <Related key={page.id} domain={domain} page={page} config={config} />}
-      </aside>
+      </RelatedSidebar>
     )}
   </div></>;
 }

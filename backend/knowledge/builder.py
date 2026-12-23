@@ -59,30 +59,36 @@ def fts_tags(frontmatter_json):
     return ""
 
 
-def fts_upsert(connection, id_, kind, title, tags, body):
-    connection.execute("DELETE FROM search_fts WHERE id=? AND kind=?", (id_, kind))
-    connection.execute(
-        "INSERT INTO search_fts(title, tags, body, id, kind) VALUES (?,?,?,?,?)",
-        (fts_tokenize(title), fts_tokenize(tags), fts_tokenize(body), id_, kind),
-    )
+class SearchIndex:
+    """FTS5 id and kind are UNINDEXED. Locate rows once per transaction."""
+    def __init__(self, db):
+        self.db = db
+        self.rows = {}
+        self.created = not db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='search_fts'"
+        ).fetchone()
+        if self.created:
+            db.execute(FTS_SCHEMA)
+            for table, kind in (("folders", "folder"), ("nodes WHERE type='entity'", "page")):
+                for key, title, meta, body in db.execute(f"SELECT id,title,frontmatter,body_md FROM {table}"):
+                    self.upsert(key, kind, title, fts_tags(meta), body or "")
+        else:
+            for rowid, key, kind in db.execute("SELECT rowid,id,kind FROM search_fts"):
+                self.rows[key, kind] = rowid
+
+    def delete(self, key, kind):
+        rowid = self.rows.pop((key, kind), None)
+        if rowid is not None:
+            self.db.execute("DELETE FROM search_fts WHERE rowid=?", (rowid,))
+
+    def upsert(self, key, kind, title, tags, body):
+        self.delete(key, kind)
+        self.rows[key, kind] = self.db.execute(
+            "INSERT INTO search_fts(title,tags,body,id,kind) VALUES (?,?,?,?,?)",
+            (fts_tokenize(title), fts_tokenize(tags), fts_tokenize(body), key, kind),
+        ).lastrowid
 
 
-def fts_delete(connection, id_, kind):
-    connection.execute("DELETE FROM search_fts WHERE id=? AND kind=?", (id_, kind))
-
-
-def ensure_search_fts(connection):
-    """Create the FTS index on fresh databases and backfill legacy snapshots."""
-    if connection.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='search_fts'"
-    ).fetchone():
-        return False
-    connection.execute(FTS_SCHEMA)
-    for row in connection.execute("SELECT id,title,frontmatter,body_md FROM folders"):
-        fts_upsert(connection, row[0], "folder", row[1], fts_tags(row[2]), row[3] or "")
-    for row in connection.execute("SELECT id,title,frontmatter,body_md FROM nodes WHERE type='entity'"):
-        fts_upsert(connection, row[0], "page", row[1], fts_tags(row[2]), row[3] or "")
-    return True
 WIKI_LINK = re.compile(r"\[\[([^\[\]\n]+)\]\]")
 def wiki_link(state, silent):
     match = WIKI_LINK.match(state.src, state.pos, state.posMax)
@@ -164,7 +170,7 @@ def parse_markdown(content):
     return json.dumps(attributes, ensure_ascii=False, default=str), body, sorted(filter(None, links))
 
 
-def resolve_link(href, names, folders):
+def link_name(href):
     try:
         url = urlsplit(href)
     except ValueError:
@@ -180,6 +186,14 @@ def resolve_link(href, names, folders):
     key = name.casefold()
     if key == "index" or name in (".", "..", ""):
         return None
+    return name
+
+
+def resolve_link(href, names, folders):
+    name = link_name(href)
+    if not name:
+        return None
+    key = name.casefold()
     if key in names:
         return names[key]
     if key in folders or PurePosixPath(name).suffix:
@@ -198,7 +212,10 @@ def scan(source, check_cancel=None):
         if path.is_dir():
             folders.add("/" + relative)
         elif path.suffix.lower() == ".md" and path.is_file():
-            stat = path.stat()
+            try:
+                stat = path.stat()
+            except FileNotFoundError:
+                continue
             files[relative] = (stat.st_mtime_ns, stat.st_size)
     return files, folders
 
@@ -207,13 +224,20 @@ def folder_of(path):
     return "/" + "/".join(PurePosixPath(path).parts[:-1])
 
 
-def update_files(connection, source, files, previous, verify_content, progress=None):
-    added = changed = 0
+def update_files(connection, source, files, previous, verify_content, search, dirty, names, progress=None):
+    added = changed = skipped = metadata_only = 0
+    vanished = 0
     unseen = set(previous)
+
+    def counts():
+        return dict(added=added, changed=changed, skipped=skipped, metadata_only=metadata_only,
+                    vanished=vanished, parsed=added + changed, hashed=hashed)
+
+    hashed = 0
     total = len(files)
     for processed, (path, signature) in enumerate(files.items()):
         if progress:
-            progress("files", processed, total)
+            progress("files", processed, total, detail=counts())
         folder_id = folder_of(path)
         stem = PurePosixPath(path).stem
         is_index = stem.casefold() == "index"
@@ -221,10 +245,23 @@ def update_files(connection, source, files, previous, verify_content, progress=N
         unseen.discard(key)
         old = previous.get(key)
         if old and old[:2] == signature and not verify_content:
+            skipped += 1
             continue
-        raw = (source / path).read_bytes()
+        try:
+            raw = (source / path).read_bytes()
+        except (FileNotFoundError, NotADirectoryError, IsADirectoryError):
+            # Keep an existing page until the next scan. A new page has no
+            # previously committed body and must not become a link target.
+            vanished += 1
+            if not old and not is_index:
+                names.pop(stem.casefold())
+            continue
+        hashed += 1
         digest = hashlib.sha256(BODY_VERSION + raw).hexdigest()
         if old and old[2] == digest:
+            if old[:2] == signature:
+                continue
+            metadata_only += 1
             if is_index:
                 connection.execute("UPDATE folders SET mtime_ns=?, size=? WHERE id=?", (*signature, folder_id))
             else:
@@ -241,59 +278,90 @@ def update_files(connection, source, files, previous, verify_content, progress=N
                 "UPDATE folders SET title=?, frontmatter=?, body_md=?, mtime_ns=?, size=?, digest=? WHERE id=?",
                 (title, attributes, body, *signature, digest, folder_id),
             )
-            fts_upsert(connection, folder_id, "folder", title, fts_tags(attributes), body)
+            search.upsert(folder_id, "folder", title, fts_tags(attributes), body)
         else:
             connection.execute(
                 "INSERT OR REPLACE INTO nodes VALUES (?, 'entity', ?, ?, ?, ?, ?, ?, ?, ?)",
                 (stem, title, folder_id, *signature, digest, attributes, body, json.dumps(links, ensure_ascii=False)),
             )
-            fts_upsert(connection, stem, "page", title, fts_tags(attributes), body)
+            dirty.add(stem)
+            search.upsert(stem, "page", title, fts_tags(attributes), body)
         added += old is None
         changed += old is not None
     if progress:
-        progress("files", total, total)
-    for folder_id, stem in unseen:
+        progress("files", total, total, detail=counts())
+        progress("cleanup_files", 0, len(unseen))
+    for count, (folder_id, stem) in enumerate(sorted(unseen, key=lambda item: (item[0], item[1] or "")), 1):
         if stem is None:
             folder_title = PurePosixPath(folder_id).name or source.name
             connection.execute(
                 "UPDATE folders SET title=?, frontmatter=NULL, body_md=NULL, mtime_ns=NULL, size=NULL, digest=NULL WHERE id=?",
                 (folder_title, folder_id),
             )
-            fts_upsert(connection, folder_id, "folder", folder_title, "", "")
+            search.upsert(folder_id, "folder", folder_title, "", "")
         else:
-            connection.execute("DELETE FROM nodes WHERE id=? AND folder_id=?", (stem, folder_id))
-            fts_delete(connection, stem, "page")
-    return {"added": added, "changed": changed, "deleted": len(unseen)}
+            # A move keeps its page id. Preserve the replacement's search row.
+            if connection.execute("DELETE FROM nodes WHERE id=? AND folder_id=?", (stem, folder_id)).rowcount:
+                search.delete(stem, "page")
+                dirty.add(stem)
+        if progress:
+            progress("cleanup_files", count, len(unseen))
+    return {**counts(), "deleted": len(unseen)}
 
 
-def update_graph(connection, names, folders, check_cancel=None):
-    connection.execute("DELETE FROM edges")
-    connection.execute("DELETE FROM nodes WHERE folder_id IS NULL")
-    edges, extra = set(), {}
-    for page, metadata, links in connection.execute(
-        "SELECT id, frontmatter, raw_links FROM nodes WHERE type='entity'"
-    ):
-        if check_cancel:
-            check_cancel()
-        for href in json.loads(links):
-            target = resolve_link(href, names, folders)
-            if target and target != page:
-                edges.add((page, target, "link"))
-                if target.casefold() not in names:
-                    extra[target] = ("virtual", target)
-        tags = json.loads(metadata).get("tags", [])
-        if isinstance(tags, str):
-            tags = [tags]
-        if isinstance(tags, list):
-            for tag in tags:
-                if isinstance(tag, str) and tag.strip("# "):
-                    label = tag.strip("# ")
-                    target = "tags/" + label.replace(" ", "-")
-                    edges.add((page, target, "tag"))
-                    extra[target] = ("tag", label)
-    connection.executemany("INSERT INTO nodes(id,type,title) VALUES(?,?,?)",
-                           ((key, *value) for key, value in extra.items()))
-    connection.executemany("INSERT INTO edges VALUES (?,?,?)", sorted(edges))
+def update_graph(db, names, folders, dirty, changed_keys, progress):
+    # Keep even unresolved names: a new page can turn a previously ignored
+    # href (e.g. a dotted filename) into a valid link.
+    migrating = not db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='link_refs'"
+    ).fetchone()
+    if migrating:
+        if progress:
+            progress("index_references")
+        db.execute("CREATE TABLE link_refs(key TEXT, source TEXT, PRIMARY KEY(key,source)) WITHOUT ROWID")
+        db.execute("CREATE INDEX refs_source ON link_refs(source)")
+        dirty.update(names.values())
+    else:
+        for key in changed_keys:
+            dirty.update(row[0] for row in db.execute("SELECT source FROM link_refs WHERE key=?", (key,)))
+
+    if progress:
+        progress("graph", 0, len(dirty))
+    touched = set()
+    for count, page in enumerate(sorted(dirty), 1):
+        old = set(db.execute("SELECT target,type FROM edges WHERE source=?", (page,)))
+        db.execute("DELETE FROM link_refs WHERE source=?", (page,))
+        row = db.execute("SELECT frontmatter,raw_links FROM nodes WHERE id=? AND type='entity'", (page,)).fetchone()
+        edges = set()
+        if row:
+            links = json.loads(row[1])
+            keys = {name.casefold() for href in links if (name := link_name(href))}
+            db.executemany("INSERT INTO link_refs VALUES (?,?)", ((key, page) for key in keys))
+            for href in links:
+                target = resolve_link(href, names, folders)
+                if target and target != page:
+                    edges.add((target, "link"))
+                    if target.casefold() not in names:
+                        db.execute("INSERT OR IGNORE INTO nodes(id,type,title) VALUES (?,'virtual',?)", (target, target))
+            tags = json.loads(row[0]).get("tags", [])
+            if isinstance(tags, str):
+                tags = [tags]
+            if isinstance(tags, list):
+                for tag in tags:
+                    if isinstance(tag, str) and tag.strip("# "):
+                        label = tag.strip("# ")
+                        target = "tags/" + label.replace(" ", "-")
+                        edges.add((target, "tag"))
+                        db.execute("INSERT OR IGNORE INTO nodes(id,type,title) VALUES (?,'tag',?)", (target, label))
+        touched.update(target for target, kind in old - edges)
+        db.executemany("DELETE FROM edges WHERE source=? AND target=? AND type=?",
+                       ((page, *edge) for edge in old - edges))
+        db.executemany("INSERT INTO edges VALUES (?,?,?)", ((page, *edge) for edge in edges - old))
+        if progress:
+            progress("graph", count, len(dirty))
+    db.executemany("DELETE FROM nodes WHERE id=? AND folder_id IS NULL "
+                   "AND NOT EXISTS (SELECT 1 FROM edges WHERE target=?)", ((key, key) for key in touched))
+    return migrating
 
 
 def build_snapshot(source, directory, *, verify_content=False, progress=None, check_cancel=None):
@@ -328,7 +396,9 @@ def build_snapshot(source, directory, *, verify_content=False, progress=None, ch
             connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         elif version != SCHEMA_VERSION:
             raise ValueError("Unsupported knowledge database schema")
-        ensure_search_fts(connection)
+        if progress:
+            progress("prepare_search")
+        search = SearchIndex(connection)
         if progress:
             progress("scan")
         files, directory_ids = scan(source, check_cancel)
@@ -341,7 +411,7 @@ def build_snapshot(source, directory, *, verify_content=False, progress=None, ch
             title = folder.name or source.name
             connection.execute("INSERT INTO folders(id,parent_id,title) VALUES(?,?,?)",
                                (folder_id, parent, title))
-            fts_upsert(connection, folder_id, "folder", title, "", "")
+            search.upsert(folder_id, "folder", title, "", "")
         names, seen = {}, {}
         folders = {PurePosixPath(id_).name.casefold() for id_ in directory_ids}
         for path in files:
@@ -362,25 +432,29 @@ def build_snapshot(source, directory, *, verify_content=False, progress=None, ch
                 "UNION ALL SELECT id,NULL,mtime_ns,size,digest FROM folders WHERE digest IS NOT NULL"
             )
         }
-        stats = update_files(connection, source, files, previous, verify_content, progress)
+        dirty = set()
+        stats = update_files(connection, source, files, previous, verify_content, search, dirty, names, progress)
+        old_names = {stem.casefold(): stem for _, stem in previous if stem is not None}
+        changed_keys = {key for key in old_names.keys() | names.keys() if old_names.get(key) != names.get(key)}
+        changed_keys.update(folders ^ {PurePosixPath(path).name.casefold() for path in old_dirs})
         removed_dirs = old_dirs - directory_ids
-        connection.executemany("DELETE FROM folders WHERE id=?", [(id_,) for id_ in removed_dirs])
-        connection.executemany(
-            "DELETE FROM search_fts WHERE id=? AND kind='folder'", [(id_,) for id_ in removed_dirs]
-        )
-        content_changed = version != SCHEMA_VERSION or directory_ids != old_dirs or any(stats.values())
-        if content_changed:
+        if progress:
+            progress("cleanup_dirs", 0, len(removed_dirs))
+        for count, folder_id in enumerate(sorted(removed_dirs, reverse=True), 1):
+            connection.execute("DELETE FROM folders WHERE id=?", (folder_id,))
+            search.delete(folder_id, "folder")
             if progress:
-                progress("graph")
-            update_graph(connection, names, folders, check_cancel)
+                progress("cleanup_dirs", count, len(removed_dirs))
+        content_changed = (version != SCHEMA_VERSION or search.created or directory_ids != old_dirs
+                           or any(stats[key] for key in ("added", "changed", "deleted", "metadata_only")))
+        migrated = update_graph(connection, names, folders, dirty, changed_keys, progress)
+        content_changed |= migrated
+        stats["graph_pages"] = len(dirty)
         stats["nodes"] = connection.execute("SELECT count(*) FROM nodes").fetchone()[0]
         stats["edges"] = connection.execute("SELECT count(*) FROM edges").fetchone()[0]
+        # The next build picks up writes after a page was read.
         if progress:
-            progress("verify_source")
-        if (files, directory_ids) != scan(source, check_cancel):
-            raise ValueError("Markdown files changed during the build; retry after the write batch finishes")
-        if progress:
-            progress("commit")
+            progress("commit", detail=stats)
         return {**stats, "snapshot": target.name, "published": content_changed}
 
 

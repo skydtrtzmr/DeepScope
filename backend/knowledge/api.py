@@ -628,13 +628,21 @@ def scope_subgraph(domain, matched, filters, graph_orders):
     return {"nodes": nodes, "edges": edges, "truncated": truncated, "represented": len(represented)}
 
 
+def domain_hidden_folders(domain):
+    paths = load_settings().hidden_folders
+    return list(dict.fromkeys([*paths.get("*", []), *paths.get(domain, [])]))
+
+
 @router.get("/{domain}/global-graph")
 def global_graph(domain: str):
+    hidden = tuple(path + "/" for path in domain_hidden_folders(domain))
     with reader(domain) as db:
         titles = dict(db.execute("SELECT id,title FROM folders WHERE parent_id='/'"))
         sizes = {}
         root_files = []
         for entity, title, folder in db.execute("SELECT id,title,folder_id FROM nodes WHERE type='entity' ORDER BY id"):
+            if hidden and folder and (folder + "/").startswith(hidden):
+                continue
             subject = "/" + (folder or "").strip("/").split("/", 1)[0]
             if subject == "/":
                 root_files.append({"id": entity, "title": title, "folder_id": "/"})
@@ -806,8 +814,7 @@ class DirectoryChange(BaseModel):
 
 
 def directory_options(db, domain):
-    paths = load_settings().hidden_folders
-    hidden_folders = list(dict.fromkeys([*paths.get("*", []), *paths.get(domain, [])]))
+    hidden_folders = domain_hidden_folders(domain)
     if db is None:
         return {"orders": {}, "show_files": True, "threshold": 10, "hidden_folders": hidden_folders}
     row = db.execute("SELECT show_files,related_expansion_threshold FROM kb_domain_config WHERE domain=?",

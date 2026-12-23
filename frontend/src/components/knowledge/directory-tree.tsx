@@ -1,3 +1,4 @@
+import { wikiLabel } from '@/lib/wiki-label';
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight, FileText, Folder, Layers } from 'lucide-react';
 import { address, classificationAddress, Link, useChildren, useDimensionValueLabel, type DimensionPath, type Folder as FolderNode, type Page } from './util';
@@ -57,7 +58,7 @@ function FolderBranch({ domain, folder, depth, openSet, onToggle, activeFolder, 
           <ChevronRight size={15} strokeWidth={2.4} className={open ? 'dir-chevron-open' : undefined} />
         </button>
         <Link domain={domain} to={address(domain, folder.id, true)} className="dir-link dir-link-folder dir-row-link" aria-current={isFolderPage && activeFolder === folder.id ? 'page' : undefined}>
-          <Folder className="dir-icon" size={15} aria-hidden="true" /><span>{folder.title}</span>
+          <Folder className="dir-icon" size={15} aria-hidden="true" /><span>{wikiLabel(folder.title)}</span>
         </Link>
       </div>
       {open && (
@@ -122,7 +123,7 @@ function PageRow({ domain, page, depth, activePage, isFolderPage }: { domain: st
     <div className={`dir-row${current ? ' is-current' : ''}`} style={{ paddingLeft: depth * 14 }}>
       <span className="dir-chevron-placeholder" />
       <FileText className="dir-icon" size={15} />
-      <Link domain={domain} to={address(domain, page.id)} className="dir-link" aria-current={!isFolderPage && activePage === page.id ? 'page' : undefined}>{page.title}</Link>
+      <Link domain={domain} to={address(domain, page.id)} className="dir-link" aria-current={!isFolderPage && activePage === page.id ? 'page' : undefined}>{wikiLabel(page.title)}</Link>
     </div>
   );
 }

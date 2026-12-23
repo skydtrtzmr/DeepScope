@@ -1,3 +1,4 @@
+import { wikiLabel } from '@/lib/wiki-label';
 import { useId, useState } from 'react';
 import { ChevronRight, FileText, Folder, Layers } from 'lucide-react';
 import { address, classificationAddress, Link, useChildren, useFolderTitle, type DimensionPath } from './util';
@@ -7,7 +8,7 @@ function FolderBreadcrumb({ domain, id, current }: { domain: string; id: string;
   const title = useFolderTitle(domain, id);
   return <span className="breadcrumb-seg">
     <ChevronRight size={13} />
-    <Link domain={domain} to={address(domain, id, true)} aria-current={current ? 'page' : undefined}>{title}</Link>
+    <Link domain={domain} to={address(domain, id, true)} aria-current={current ? 'page' : undefined}>{wikiLabel(title)}</Link>
   </span>;
 }
 
@@ -57,7 +58,7 @@ function FolderContents({ domain, folderId, order, path, matchFirstAny = false }
     {subfolders.length > 0 && <section className="folder-group">
       <h3 className="folder-group-title">子目录</h3>
       <div className="subfolder-list">{subfolders.map(folder => <Link key={folder.id} domain={domain}
-        to={address(domain, folder.id, true)} className="subfolder-link"><Folder size={14} />{folder.title}</Link>)}</div>
+        to={address(domain, folder.id, true)} className="subfolder-link"><Folder size={14} />{wikiLabel(folder.title)}</Link>)}</div>
     </section>}
     {field && first.groups?.map(group => {
       const next: DimensionPath = [...path, [field, group.value]];
@@ -66,7 +67,7 @@ function FolderContents({ domain, folderId, order, path, matchFirstAny = false }
     {pages.length > 0 && <section className="page-list">
       <ul className="page-list-ul">{pages.map(page => <li key={page.id} className="page-item">
         <Link domain={domain} to={address(domain, page.id)} className="page-item-title">
-          <FileText size={15} aria-hidden="true" /><span>{page.title}</span>
+          <FileText size={15} aria-hidden="true" /><span>{wikiLabel(page.title)}</span>
         </Link>
         {page.date && <time className="page-date">{page.date}</time>}
       </li>)}</ul>
@@ -82,16 +83,17 @@ function ClassificationCard({ domain, folderId, order, path, count, matchFirstAn
 }) {
   const [open, setOpen] = useState(false);
   const [field, value] = path[path.length - 1];
+  const label = wikiLabel(value);
   const contentsId = useId();
   return <div className="folder-classification">
     <div className="classification-row">
-      <button type="button" className="classification-toggle" aria-label={(open ? '收起 ' : '展开 ') + value}
+      <button type="button" className="classification-toggle" aria-label={(open ? '收起 ' : '展开 ') + label}
         aria-expanded={open} aria-controls={contentsId} onClick={() => setOpen(!open)}>
         <ChevronRight className={open ? 'classification-chevron is-open' : 'classification-chevron'} size={15} aria-hidden="true" />
       </button>
       <Link className="classification-link" domain={domain} to={classificationAddress(domain, folderId, path, matchFirstAny)}>
         <Layers className="classification-icon" size={16} aria-hidden="true" />
-        <span className="classification-value">{value}</span>
+        <span className="classification-value">{label}</span>
         <span className="dir-group-count" aria-label={count + ' 个条目'}>{count}</span>
         <span className="classification-field">{field}</span>
       </Link>

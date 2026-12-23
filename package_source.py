@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parent
 
 # Keep the inputs needed to rebuild the installation ZIP, including in-app help.
 FILES = (
+    "DeepScope.cmd", "DeepScope.cs",
     "start.py", "package_source.py", "package_release.py", "config.example.json",
     "Readme.md", "知识库配置接口.md", "知识库Python环境启动说明.md", "知识库Docker部署文档.md",
     "backend/knowledge/requirements.txt",

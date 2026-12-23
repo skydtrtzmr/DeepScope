@@ -6,6 +6,14 @@
 
 ## 步骤1：开发环境-构建镜像
 
+构建前，需确认生产环境如下信息：
+```sh
+cat /etc/os-release
+uname -m
+uname -r
+docker version
+```
+
 ### 构建镜像
 
 准备可运行 Linux 容器的 Docker 和 Buildx。在 Windows 上使用 Docker Desktop 的 Linux 容器模式。以下从项目根目录执行：
@@ -20,6 +28,8 @@ docker buildx version
 ```sh
 docker buildx build --platform linux/amd64 --provenance=false --sbom=false --load -f deploy/docker/runtime.Dockerfile -t deepscope-runtime:py312-v1 .
 ```
+
+注意`--platform`参数，根据实际生产环境修改。
 
 构建文件为 [runtime.Dockerfile](./deploy/docker/runtime.Dockerfile)。默认基础镜像是 `python:3.12-slim-bullseye`。。
 

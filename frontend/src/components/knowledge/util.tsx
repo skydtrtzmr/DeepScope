@@ -1,3 +1,4 @@
+import { wikiLabel } from '@/lib/wiki-label';
 import { defaultBase } from '@/lib/app-config';
 import { useCallback, useEffect, useSyncExternalStore, type AnchorHTMLAttributes } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -387,15 +388,15 @@ export function useDimensionValueLabel(domain: string, folder: string, value: st
   const { link } = useKnowledgeLinks(domain, folder);
   const wikiLink = /^\[\[([^\[\]|]+)(?:\|([^\[\]]*))?\]\]$/.exec(value.trim());
   const href = wikiLink?.[1].trim();
-  const fallback = wikiLink?.[2]?.trim() || href || value;
+  const alias = wikiLink?.[2]?.trim();
   let target;
-  if (href) {
+  if (href && !alias) {
     try {
       target = knowledgePageTarget(href) ?? knowledgePageTarget(link(href));
     } catch { /* Fall back to the label for malformed targets. */ }
   }
   const page = useQuery({ ...pageQuery(target?.domain ?? domain, false, target?.pageId ?? ''), enabled: !!target, retry: false });
-  return page.data?.title?.trim() || fallback;
+  return alias || wikiLabel(page.data?.title?.trim() || value);
 }
 
 export function PageTitleLink({ domain, to, pageId, label, readOnly = false, id }: { domain: string; to: string; pageId: string; label: string; readOnly?: boolean; id?: string }) {

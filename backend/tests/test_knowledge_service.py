@@ -175,7 +175,7 @@ def test_build_from_markdown_and_restore_previous_revision_on_failure(knowledge_
         assert re.fullmatch(r"\d{8}-\d{6}-\d{2,}", accepted["id"])
         assert accepted["id"] not in task_ids
         task_ids.add(accepted["id"])
-        assert accepted["log_file"] == f"logs/tasks/task-{accepted['id']}.log"
+        assert accepted["log_file"] == f"logs/tasks/demo-build-{accepted['id']}.log"
         task_log = storage.CONFIG_DB.parent / accepted["log_file"]
         assert task_log.is_file()
         assert "stage=queued" in task_log.read_text(encoding="utf8")
@@ -222,7 +222,12 @@ def test_build_from_markdown_and_restore_previous_revision_on_failure(knowledge_
             pytest.fail("retry reparsed unchanged Markdown")
 
         patch.setattr(builder, "parse_markdown", unexpected_parse)
-        assert build(base + "/build")["result"]["published"]
+        retry = build(base + "/build", verify_content=False)
+        assert retry["result"]["published"]
+        assert retry["result"]["hashed"] == 0 and retry["result"]["skipped"] == 1
+        log = (storage.CONFIG_DB.parent / retry["log_file"]).read_text(encoding="utf8")
+        assert "stage=reuse_staging" in log and "stage=cleanup_files" in log
+        assert "stage=cleanup_dirs" in log and "stage=verify_source" not in log
     assert storage.snapshot_path("demo-build") == revision
     assert list(storage.SNAPSHOTS.glob("*.sqlite")) == [revision]
     assert "content after rebuild" in client.get(base + "/page", params={"id": "note"}).text
@@ -240,3 +245,27 @@ def test_active_task_with_legacy_error_returns_conflict(knowledge_client):
     tasks = client.get("/api/tasks", params={"status": "all"}).json()["tasks"]
     assert tasks[0]["error"] == "legacy error"
     assert "result" not in tasks[0]
+
+
+def test_global_graph_hides_subtrees_only_in_aggregation(knowledge_client, tmp_path):
+    client, root = knowledge_client
+    config = tmp_path / "config.json"
+    settings = json.loads(config.read_text(encoding="utf8"))
+    settings["hidden_folders"] = {"*": ["/Assets"], "example": ["/Team/private"]}
+    config.write_text(json.dumps(settings), encoding="utf8")
+    source = root / "example"
+    for path in ["Assets/nested/a.md", "Team/private/b.md", "Team/private2/c.md", "Assets2/d.md", "root.md"]:
+        file = source / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text("[[a]] [[b]] [[c]]" if path == "root.md" else "body", encoding="utf8")
+    builder.build_snapshot(source, storage.SNAPSHOTS)
+    with storage.connection() as db:
+        db.execute("INSERT INTO publications VALUES ('example','example.sqlite','v1')")
+    base = "/api/knowledge/domains/example"
+    graph = client.get(base + "/global-graph").json()
+    assert graph["count"] == graph["subgraph"]["represented"] == 3
+    assert {n["id"] for n in graph["subgraph"]["nodes"]} == {"subject:/Team", "subject:/Assets2", "root"}
+    expanded = client.get(base + "/folder-graph", params={"folder": "/Team"}).json()
+    assert expanded["count"] == 2
+    assert {n["id"] for n in expanded["subgraph"]["nodes"]} == {"b", "c"}
+    assert client.get(base + "/neighbors?id=root").json()["total"] == 3

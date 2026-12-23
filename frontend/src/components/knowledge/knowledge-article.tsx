@@ -2,6 +2,7 @@ import { createElement, memo, useEffect, useRef, useState, type ReactNode } from
 import ReactMarkdown from 'react-markdown';
 import rehypeRaw from 'rehype-raw';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
+import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
 import type { EChartsOption } from 'echarts';
 import type { Root, Parent, PhrasingContent } from 'mdast';
@@ -21,6 +22,7 @@ function inlineText(line: string): string {
 // A page title heading is rendered separately, so drop a matching leading Markdown H1,
 // exactly as the Quartz page renderer does.
 export function stripTitle(source: string, title: string): string {
+  source = source.replace(/\r\n?/g, '\n');
   const lines = source.split('\n');
   for (let i = 0; i < lines.length; i++) {
     if (!lines[i].trim()) continue;
@@ -66,8 +68,8 @@ function textOf(node: ReactNode): string {
   return '';
 }
 
-// Convert wiki links outside code and existing links.
-function knowledgeLinks() {
+// Process inline text before remarkBreaks converts soft line endings.
+function knowledgeInlines() {
   return (tree: Root) => {
     function walk(parent: Parent) {
       for (let i = 0; i < parent.children.length; i++) {
@@ -75,6 +77,11 @@ function knowledgeLinks() {
         if (node.type === 'link' || node.type === 'linkReference') continue;
         if ('children' in node) { walk(node); continue; }
         if (node.type !== 'text') continue;
+        // An explicit HTML break at the end of a line already starts the next line.
+        const previous = parent.children[i - 1];
+        if (previous?.type === 'html' && /^<br\s*\/?>$/i.test(previous.value)) {
+          node.value = node.value.replace(/^\n/, '');
+        }
         const parts: PhrasingContent[] = [];
         let end = 0;
         for (const match of node.value.matchAll(/\[\[([^\[\]\n]+)\]\]/g)) {
@@ -92,7 +99,7 @@ function knowledgeLinks() {
     walk(tree);
   };
 }
-const remarkPlugins = [remarkGfm, knowledgeLinks];
+const remarkPlugins = [remarkGfm, knowledgeInlines, remarkBreaks];
 const htmlSchema = {
   ...defaultSchema,
   clobberPrefix: htmlAnchorPrefix,
@@ -169,6 +176,8 @@ export const Article = memo(function Article({ source, domain, link, ids, attach
     },
     img: ({ node: _node, src, alt, ...props }) =>
       <img {...props} alt={alt ?? ''} src={attachmentUrl(src || '', attachmentPrefix) || src} />,
+    table: ({ node: _node, children, ...props }) =>
+      <div className="knowledge-table-scroll"><table {...props}>{children}</table></div>,
     pre: ({ node, children }) => {
       const code = node?.children[0];
       if (code?.type === 'element' && code.tagName === 'code' && Array.isArray(code.properties.className) && code.properties.className.includes('language-echarts')) {
