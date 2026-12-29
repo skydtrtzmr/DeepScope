@@ -397,7 +397,7 @@ def matches_classification(frontmatter, pairs, match_first_any=False):
 
 
 @router.get("/{domain}/children")
-def children(domain: str, folder: str = "/", order: str = "[]", branch: str = "[]", path: str = "", match_first_any: bool = False, offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=200)):
+def children(domain: str, folder: str = "/", order: str = "[]", branch: str = "[]", path: str = "", match_first_any: bool = False, offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=200), include_folder_titles: bool = False):
     """Direct children of a folder, shared by the directory tree and the folder listing.
 
     Folders are returned whole (usually few); pages are naturally sorted and paginated.
@@ -456,7 +456,11 @@ def children(domain: str, folder: str = "/", order: str = "[]", branch: str = "[
             item = {"id": row["id"], "folder_id": row["folder_id"], "title": row["title"]}
             item.update(frontmatter_fields(row["frontmatter"]))
             pages.append(item)
+        catalog = {}
+        if include_folder_titles and folder == "/" and offset == 0:
+            catalog["folder_titles"] = dict(db.execute("SELECT id,title FROM folders WHERE id != '/'"))
         return {
+            **catalog,
             "folder": folder,
             "groups": groups,
             "folders": [{"id": r["id"], "parent_id": r["parent_id"], "title": r["title"], "kind": "static"} for r in child_folders if not values and not pairs],

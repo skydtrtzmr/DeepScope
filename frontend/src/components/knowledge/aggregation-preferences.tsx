@@ -2,7 +2,7 @@ import { GraphPreferences, GraphPreferencesPanel, PreferenceNumber, useBrowserPr
 import { createContext, useContext, useEffect, useRef, useMemo, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, SlidersHorizontal } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
-import { buildCategoryColorMap } from '@/lib/graph-color';
+import { folderColors } from '@/lib/graph-color';
 import { base, read, dimensionsQuery, useChildren, useFolderTitle } from './util';
 
 const DEFAULT_EXPANSION_THRESHOLD = 10;
@@ -75,11 +75,13 @@ export function useAggregation(domain: string, folder: string, enabled = true) {
 export function useSubjectCatalog(domain: string) {
   const { order } = useAggregation(domain, '/');
   const directory = useChildren(domain, '/', order);
-  const folders = directory.data?.pages[0]?.folders;
-  return useMemo(() => ({
-    colors: buildCategoryColorMap((folders ?? []).map(folder => folder.id)),
-    titles: new Map((folders ?? []).map(folder => [folder.id, folder.title])),
-  }), [folders]);
+  const root = directory.data?.pages[0];
+  return useMemo(() => {
+    const folders = root?.folders ?? [];
+    const titles = new Map(Object.entries(root?.folder_titles ?? {}));
+    for (const folder of folders) titles.set(folder.id, folder.title);
+    return { colors: folderColors(folders.map(folder => folder.id), [...titles.keys()]), titles };
+  }, [root]);
 }
 
 export function AggregationPanel({ domain, folder }: { domain: string; folder: string }) {

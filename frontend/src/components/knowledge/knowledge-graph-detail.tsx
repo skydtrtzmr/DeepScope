@@ -50,7 +50,7 @@ export function KnowledgeGraphDetail({ node, domain, page, color, directNeighbor
 
 export function KnowledgeGraphLegend({ categories, grouped }: { categories: Map<string, string>; grouped: boolean }) {
   if (!categories.size && !grouped) return null;
-  return <ul className="local-graph-legend" aria-label="主体图例">
+  return <ul className="local-graph-legend" aria-label="目录图例">
     {[...categories].map(([label, color]) => <li key={`entity:${label}`}><span className="local-graph-dot" style={{ backgroundColor: color }} aria-hidden="true" />{label}</li>)}
     {grouped && <li><span className="local-graph-dot local-graph-group-marker" aria-hidden="true" />聚合分类</li>}
   </ul>;

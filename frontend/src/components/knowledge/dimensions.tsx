@@ -14,7 +14,7 @@ import { ClassificationContents } from './folder-listing';
 import type { Projection, ViewNode } from '@/types/graph-view';
 import { getRelatedNodes } from '@/lib/related-nodes';
 import { selectionStates } from '@/lib/graph-presentation';
-import { getNodeColor } from '@/lib/graph-color';
+import { entityColor, folderLabel, graphColorKeys } from '@/lib/graph-color';
 import { formatNodeLabel } from '@/lib/graph-label';
 import { appendScopeBatches, scopeRelationId, takeScopeBatch, type ScopeBatch } from '@/lib/scope-graph';
 import { address, base, classificationAddress, dimensionAddress, dimensionValueQuery, neighborsQuery, pageQuery, Link, navigate, read, subjectKey, useDimensionValueLabel, useFolderTitle, type DimensionPath, type NeighborPage, type ScopeGraphResponse } from './util';
@@ -93,7 +93,7 @@ function ScopeGraph({ data, domain, contextId, path, matchFirstAny, title, expan
           : { role: 'entity' as const, subject: subjectTitle(n, subjectTitles), value: n.title };
         nodes.set(id, { id, subjectGroup: group?.subject, label: labelInfo.value, labelInfo, dimensionHint: n.dimension_hint,
           kind: group ? 'group' : 'entity', count: group?.count, parentId, depth, expanded: !!expanded[id],
-          entity: group ? undefined : { id, label: n.title, type: subjectKey(n), typeLabel: subjectTitle(n, subjectTitles), properties: {} } });
+          entity: group ? undefined : { id, label: n.title, type: subjectKey(n), folderPath: n.folder_id, folderLabel: folderLabel(n.folder_id, subjectTitles), typeLabel: subjectTitle(n, subjectTitles), properties: {} } });
         if (parentId) {
           const key = JSON.stringify(['member', parentId, id]);
           edges.set(key, { id: key, source: parentId, target: id, kind: 'membership' });
@@ -201,14 +201,14 @@ function ScopeGraph({ data, domain, contextId, path, matchFirstAny, title, expan
     return branch ? classificationAddress(domain, branch.folder, branch.path, matchFirstAny) : address(domain, node.id);
   }
   const graphData = useMemo(() => ({ nodes: view.nodes.map(node => ({ ...node,
-    category: node.entity?.typeLabel, style: { fill: colors.get(node.entity?.type ?? '') ?? getNodeColor(node.entity?.type) },
+    category: node.entity?.typeLabel, style: { fill: entityColor(node.entity, colors) },
   })), edges: view.edges }), [view, colors]);
   const traversal = useMemo(() => ({ nodes: graphData.nodes, edges: graphData.edges.filter(edge => selectedNode?.kind === 'group'
     ? edge.kind === 'membership' && edge.source === selectedNode.id : edge.kind === 'relation') }), [graphData, selectedNode]);
   const range = useMemo(() => selectedNode && getRelatedNodes(traversal, selectedNode.id,
     selectedNode.kind === 'group' ? Infinity : preferences.data?.neighbors ?? 99,
     selectedNode.kind === 'group' ? 1 : preferences.data?.depth ?? 2), [selectedNode, traversal, preferences.data]);
-  const categories = useMemo(() => new Map(graphData.nodes.flatMap(node => node.category ? [[node.category, node.style.fill]] : [])), [graphData]);
+  const { subjects: categories, legend } = useMemo(() => graphColorKeys(view.nodes, colors), [view, colors]);
   const elementStates = useMemo(() => selectionStates(graphData, selectedNode?.id ?? null, hover,
     range ? range.visibleData : null, range ? range.treeEdgeIds : undefined, selectedEntity ? filter : []), [graphData, selectedNode, hover, range, selectedEntity, filter]);
   const canvas = <ExplorerCanvas
@@ -266,9 +266,9 @@ function ScopeGraph({ data, domain, contextId, path, matchFirstAny, title, expan
           <button onClick={reset}>重置图谱</button>
         </div>
         <GraphWorkspace canvas={canvas}
-          legend={<KnowledgeGraphLegend categories={categories} grouped={branches.size > 0} />}
+          legend={<KnowledgeGraphLegend categories={legend} grouped={branches.size > 0} />}
           detail={selectedNode ? <KnowledgeGraphDetail node={selectedNode} domain={domain} page={detail.data}
-            color={colors.get(selectedNode.entity?.type ?? '')} directNeighborCount={pages[0]?.total ?? directPeers.size}
+            color={entityColor(selectedNode.entity, colors)} directNeighborCount={pages[0]?.total ?? directPeers.size}
             actions={actions} close={() => dialog.current?.close()} error={detail.error} /> : <p>选择节点，查看属性和关联范围。</p>}
           related={selectedNode?.kind === 'group' ? <GraphMembers view={view} node={selectedNode} select={choose} hover={setHover} highlighted={hover} colors={colors} /> : selectedEntity &&
             <RelatedNodeList relatedNodes={range ? range.relatedNodes : []} selectedNodeId={selectedEntity.id} highlightedNodeId={hover}

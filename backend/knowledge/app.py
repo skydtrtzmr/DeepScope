@@ -151,6 +151,11 @@ app.include_router(attachment_router(settings.attachments))
 app.put("/api/knowledge/domains/{domain}/snapshot")(publish)
 
 
+@app.get("/api/knowledge/runtime-config")
+def runtime_config():
+    return {"backend_url": settings.backend_url}
+
+
 @app.get("/", include_in_schema=False)
 def knowledge_home(request: Request):
     # Keep legacy /?node=... links and their query strings on the original URL.

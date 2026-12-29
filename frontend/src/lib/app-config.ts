@@ -40,6 +40,16 @@ export const graphEndpoints = graph?.endpoints ?? config.apiEndpoints;
 export const graphAuth = graph?.auth ?? config.auth;
 const normalize = (value?: string) => typeof value === 'string' ? value.trim().replace(/\/+$/, '') : '';
 export const defaultBase = normalize(config.defaultApiBaseUrl);
+async function loadBackendUrl(): Promise<string> {
+  try {
+    const response = await fetch(defaultBase + '/api/knowledge/runtime-config', { cache: 'no-cache' });
+    if (response.ok) return normalize((await response.json()).backend_url);
+  } catch (error) {
+    console.warn('Unable to load knowledge runtime config', error);
+  }
+  return '';
+}
+export const backendUrl = await loadBackendUrl();
 
 // The legacy ?api= override only applies to the standard graph API.
 const override = normalize(new URLSearchParams(location.search).get('api') ?? '');

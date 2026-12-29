@@ -7,6 +7,8 @@
 
   "_前端目录": "仅当移动前端文件时修改。第三方图谱接口地址在此目录的 app-config.json 内配置。",
   "frontend_dir": "./frontend/dist/",
+  "_图片服务": "正文图片中 $backend_url$ 对应的服务地址，例如 https://files.example.org 或 /proxy。留空时使用当前站点根目录，修改后重启服务。",
+  "backend_url": "",
 
   "_数据目录": "Markdown 原稿、数据库和附件目录。相对路径从本配置文件所在目录算起。",
   "input_dir": "./input/",

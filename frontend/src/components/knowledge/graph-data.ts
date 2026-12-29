@@ -1,3 +1,4 @@
+import { folderLabel } from '@/lib/graph-color';
 import type { Projection, ViewNode } from '@/types/graph-view';
 import { subjectKey, type NeighborPage, type NeighborNode } from './util';
 
@@ -10,7 +11,7 @@ export function pageNode(page: NeighborNode, depth: number, parentId?: string, s
   const subject = subjectTitle(page, subjectTitles);
   return { id: page.id, label: page.title, kind: parentId ? 'entity' : 'anchor', depth, parentId,
     labelInfo: { role: 'entity', subject, value: page.title },
-    entity: { id: page.id, label: page.title, type: subjectKey(page), typeLabel: subject, properties: {} } };
+    entity: { id: page.id, label: page.title, type: subjectKey(page), folderPath: page.folder_id, folderLabel: folderLabel(page.folder_id, subjectTitles), typeLabel: subject, properties: {} } };
 }
 
 export type Edge = NeighborPage['edges'][number];

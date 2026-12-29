@@ -1,3 +1,5 @@
+import type { Entity, ViewNode } from '@/types/graph-view';
+
 /* ========== Category 颜色分配 ========== */
 
 // 20 种视觉可区分的颜色（色相均匀分布在色环上）
@@ -91,4 +93,69 @@ function _hslToHex(h: number, s: number, l: number): string {
 export function getNodeColor(category?: string): string {
   if (!category) return '#94a3b8';
   return _hashColor(category);
+}
+
+function subjectColor(type: string | undefined, colors: ReadonlyMap<string, string>) {
+  return colors.get(type ?? '') ?? getNodeColor(type);
+}
+
+// A folder affects presentation only. Entity.type remains the subject used for filtering.
+export function folderColors(roots: string[], paths: string[]) {
+  const colors = buildCategoryColorMap(roots);
+  if (!_config.usePalette) return colors;
+  const siblings = new Map<string, string[]>();
+  for (const path of [...paths].sort()) {
+    const parent = path.slice(0, path.lastIndexOf('/'));
+    if (!parent) continue;
+    const children = siblings.get(parent) ?? [];
+    children.push(path);
+    siblings.set(parent, children);
+  }
+  const usage = new Map(COLOR_PALETTE.map(color => [color, 0]));
+  for (const color of colors.values()) usage.set(color, 1);
+  for (const [parent, children] of siblings) {
+    const palette = COLOR_PALETTE.filter(color => color !== colors.get(parent))
+      .sort((a, b) => usage.get(a)! - usage.get(b)!);
+    if (children.length > Math.min(palette.length, _config.paletteThreshold)) continue;
+    children.forEach((path, index) => {
+      const color = palette[index];
+      colors.set(path, color);
+      usage.set(color, usage.get(color)! + 1);
+    });
+  }
+  return colors;
+}
+
+export function folderLabel(path?: string, titles?: ReadonlyMap<string, string>) {
+  const parts = nestedPath(path).split('/');
+  if (parts.length < 2) return undefined;
+  let prefix = '';
+  return parts.map(part => {
+    prefix += '/' + part;
+    return titles?.get(prefix) || part;
+  }).join(' / ');
+}
+
+function nestedPath(folderPath = '') {
+  const path = folderPath.replace(/^\/+|\/+$/g, '');
+  return path.includes('/') ? path : '';
+}
+
+export function entityColor(entity: Entity | undefined, colors: ReadonlyMap<string, string>) {
+  const path = nestedPath(entity?.folderPath);
+  return subjectColor(path ? '/' + path : entity?.type, colors);
+}
+
+export function graphColorKeys(nodes: ViewNode[], colors: ReadonlyMap<string, string>) {
+  const subjects = new Map<string, string>();
+  const legend = new Map<string, string>();
+  for (const { entity } of nodes) {
+    if (!entity?.typeLabel) continue;
+    const title = entity.typeLabel;
+    subjects.set(title, subjectColor(entity.type, colors));
+    const path = nestedPath(entity.folderPath);
+    const label = entity.folderLabel ?? (path ? title + ' / ' + path.slice(path.indexOf('/') + 1) : title);
+    legend.set(label, entityColor(entity, colors));
+  }
+  return { subjects, legend };
 }

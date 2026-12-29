@@ -185,6 +185,19 @@ function Related({ domain, page, config }: { domain: string; page: Body; config?
         edges.push({ ...e, id: edgeKey(e), kind: 'relation' });
       }
     }
+    const anchors = new Map(nodes.map(node => [node.id, node]));
+    const subjects = new Set<string>();
+    const repeated = new Set<string>();
+    for (const node of nodes) {
+      if (!node.subjectGroup) continue;
+      if (subjects.has(node.label)) repeated.add(node.label);
+      subjects.add(node.label);
+    }
+    for (const node of nodes) {
+      if (!node.subjectGroup || !node.parentId || !repeated.has(node.label)) continue;
+      const anchor = anchors.get(node.parentId);
+      if (anchor) node.dimensionHint = { field: '来源', value: anchor.label };
+    }
     return { nodes, edges, total: nodes.length, rootId: page.id };
   }, [result.pages,paths,page,expanded,extra,query.data?.pages,subjectTitles,rootKey,explored]);
 

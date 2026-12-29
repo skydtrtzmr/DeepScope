@@ -15,7 +15,7 @@ DeepScope 用一套通用前端同时支持 **Markdown 知识库服务**和**旧
 
 ## 快速启动
 
-解压安装包，按 [Python 启动说明](./知识库Python环境启动说明.md) 安装依赖。Windows 下运行 `.\DeepScope.cmd`，可在任务管理器中按 `DeepScope.exe` 识别服务。其他平台在已激活的虚拟环境中运行 `python start.py`。打开 [http://localhost:9766/](http://localhost:9766/)，按 Ctrl+C 停止。自带的 Python 服务同时托管前端和知识库 API，无需单独启动前端。
+解压安装包，按 [Python 启动说明](./知识库Python环境启动说明.md) 安装依赖。在已激活的虚拟环境中运行 `python start.py`。打开 [http://localhost:9766/](http://localhost:9766/)，按 Ctrl+C 停止。自带的 Python 服务同时托管前端和知识库 API，无需单独启动前端。
 
 使用 Docker 时参阅 [Docker 部署文档](./知识库Docker部署文档.md)。
 
@@ -363,6 +363,7 @@ sudo systemctl stop deepscope.service
 | `input_dir` | Markdown 根目录，按业务域分子目录，例如 `input/wte-train/`。 |
 | `data_dir` | 存放主库 `knowledge.db`、正式快照 `snapshots/<业务域>.sqlite` 和服务、构建日志 `logs/`。 |
 | `frontend_home_path` | 仅控制自带服务访问 `/` 时的首页。默认 `/deepscope/index.html?knowledge=`，也可用 `/deepscope/index.html?graph`。旧链接的查询参数优先。 |
+| `backend_url` | 正文图片中 `$backend_url$` 对应的服务地址或代理前缀，例如 `https://files.example.org` 或 `/proxy`。默认留空，使用当前站点根目录。修改后重启服务，前端通过 `GET /api/knowledge/runtime-config` 获取。 |
 | `frontend_dir` | 前端构建产物目录，默认为 `frontend/dist/`。 |
 | `attachments` | 附件目录和 URL 前缀，当前配置将 `input/FileAssets/` 映射到 `/FileAssets/`。省略该项可关闭附件服务。 |
 

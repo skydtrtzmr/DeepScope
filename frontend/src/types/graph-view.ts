@@ -5,6 +5,8 @@ export interface Entity {
   label: string;
   type: string;
   typeLabel?: string;
+  folderPath?: string;
+  folderLabel?: string;
   properties: Record<string, string | null | undefined>;
 }
 

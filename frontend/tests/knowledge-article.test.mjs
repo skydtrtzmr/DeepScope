@@ -12,6 +12,9 @@ const server = await createServer({
     name: 'article-test',
     enforce: 'pre',
     load(id) {
+      if (id.endsWith('/lib/app-config.ts')) {
+        return 'export let backendUrl = ""; export function setBackendUrl(url) { backendUrl = url; }';
+      }
       if (id.endsWith('/components/knowledge/util.tsx')) {
         return 'export const attachmentUrl = () => undefined, knowledgePageTarget = () => undefined, Link = "a", PageTitleLink = "a", htmlAnchorPrefix = "user-content-", localAttachmentDownload = () => undefined, scrollToKnowledgeAnchor = () => false;';
       }
@@ -27,6 +30,20 @@ function render(markdown) {
     source, domain: 'test', link: href => href, ids: buildToc(source).ids,
   }));
 }
+
+test('resolves backend image paths without changing other images or literal text', async () => {
+  const config = await server.ssrLoadModule('/src/lib/app-config.ts');
+  assert.match(render('![图]($backend_url$/File/42.png)'), /src="\/File\/42.png"/);
+  config.setBackendUrl('https://files.example.org/proxy');
+  try {
+    const html = render('![图]($backend_url$/File/83286/83286.png) ![附件](/FileAssets/a.png) `$backend_url$/File/a.png`');
+    assert.ok(html.includes('src="https://files.example.org/proxy/File/83286/83286.png"'));
+    assert.ok(html.includes('src="/FileAssets/a.png"'));
+    assert.ok(html.includes('<code>$backend_url$/File/a.png</code>'));
+  } finally {
+    config.setBackendUrl('');
+  }
+});
 
 test('preserves soft breaks and heading anchors with different line endings', () => {
   for (const newline of ['\n', '\r\n', '\r']) {

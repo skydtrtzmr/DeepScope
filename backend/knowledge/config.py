@@ -25,6 +25,7 @@ class Settings:
     attachments: AttachmentSettings | None
     frontend_home_path: str = "/deepscope/index.html?knowledge="
     hidden_folders: dict[str, list[str]] = field(default_factory=dict)
+    backend_url: str = ""
 
 
 def read_hidden_folders(mapping):
@@ -77,6 +78,9 @@ def load_settings(config_path=None):
     if not isinstance(home, str) or home.partition("?")[0] not in {"/index.html", "/deepscope/", "/deepscope/index.html"}:
         raise ValueError("frontend_home_path must point to the local index.html, optionally with query parameters")
     attachments = settings.get("attachments")
+    backend_url = settings.get("backend_url", "")
+    if not isinstance(backend_url, str):
+        raise ValueError("backend_url must be a string")
     if attachments is not None:
         if not isinstance(attachments, dict):
             raise ValueError("attachments must contain directory and url_path")
@@ -96,5 +100,6 @@ def load_settings(config_path=None):
         port=int(port),
         attachments=attachments,
         frontend_home_path=home,
+        backend_url=backend_url.strip().rstrip("/"),
         hidden_folders=read_hidden_folders(settings.get("hidden_folders", {})),
     )

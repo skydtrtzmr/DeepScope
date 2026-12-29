@@ -11,9 +11,9 @@ import { RelatedNodeList } from '../graph/associated-node--list';
 import { getRelatedNodes } from '@/lib/related-nodes';
 import type { GraphData } from '@/types/graph';
 import { ExplorerCanvas } from '../graph/explorer-canvas';
-import { getNodeColor } from '@/lib/graph-color';
+import { entityColor, graphColorKeys } from '@/lib/graph-color';
 import type { Projection, ViewNode } from '@/types/graph-view';
-import { address, navigate, subjectKey, neighborsQuery, pageQuery, Link, type NeighborNode } from './util';
+import { address, navigate, neighborsQuery, pageQuery, Link, type NeighborNode } from './util';
 
 export const LOCAL_GRAPH_NODE_LABEL_FONT_SIZE = 14;
 
@@ -60,20 +60,19 @@ export function LocalGraphExplorer({ domain, page, graph, config, groupedView, g
   const pending = neighbors.data?.pages.some(p => p.edges.some(e => !visibleEdges.has(edgeKey(e))));
   const data = useMemo<GraphData>(() => ({
     nodes: view.nodes.map(n => {
-      const body = graph.records.get(n.id);
       return { id: n.id, label: n.label, category: n.entity?.typeLabel ?? '聚合分类',
-        style: { fill: body ? colors.get(subjectKey(body)) ?? getNodeColor(subjectKey(body)) : '#818cf8' } };
+        style: { fill: n.entity ? entityColor(n.entity, colors) : '#818cf8' } };
     }),
     edges: view.edges.map(e => ({ ...e, label: e.kind === 'membership' ? '聚合成员' : '引用' })),
-  }), [view, graph.records, colors]);
+  }), [view, colors]);
   const traversal = useMemo(() => selected?.kind === 'group' ? {
     nodes: data.nodes, edges: view.edges.filter(e => e.kind === 'membership' && e.source === selected.id)
   } : {
-    nodes: graph.view.nodes.map(n => ({ ...n, category: n.entity?.typeLabel })), edges: graph.view.edges
-  }, [selected, data, graph.view, view]);
+    nodes: graph.view.nodes.map(n => ({ ...n, category: n.entity?.typeLabel, style: { fill: entityColor(n.entity, colors) } })), edges: graph.view.edges
+  }, [selected, data, graph.view, view, colors]);
   const range = useMemo(() => selected ? getRelatedNodes(traversal, selected.id, selected.kind === 'group' ? Infinity : limit, selected.kind === 'group' ? 1 : depth) : null,
     [traversal, selected, limit, depth]);
-  const colorsByName = useMemo(() => new Map(data.nodes.filter(n => graph.records.has(n.id)).map(n => [n.category!, n.style!.fill!])), [data, graph.records]);
+  const { subjects: colorsByName, legend } = useMemo(() => graphColorKeys(view.nodes, colors), [view, colors]);
   const categories = useMemo(() => [...colorsByName.keys()].sort((a,b) => a.localeCompare(b,'zh')), [colorsByName]);
   const elementStates = useMemo(() => selectionStates(data, selected?.id ?? null, hover,
     range?.visibleData ?? null, range?.treeEdgeIds, filter), [data, selected, hover, range, filter]);
@@ -131,9 +130,9 @@ export function LocalGraphExplorer({ domain, page, graph, config, groupedView, g
     </div>
     <GraphWorkspace canvas={!groupingPending && <ExplorerCanvas categoryColors={colors} frameBeforeEntry controls nodeLabelFontSize={LOCAL_GRAPH_NODE_LABEL_FONT_SIZE} view={view} contextId={page.id}
         display={display} elementStates={elementStates} trackSelection={tracking} selectedId={selected?.id ?? null} onHover={setHover} onSelect={n => choose(n.id)} onClear={() => choose(null)} onToggle={toggleGroup} onOpen={n => { close(); navigate(address(domain, n.id)); }} />}
-      legend={<KnowledgeGraphLegend categories={colorsByName} grouped={view.nodes.some(node => node.kind === 'group')} />}
+      legend={<KnowledgeGraphLegend categories={legend} grouped={view.nodes.some(node => node.kind === 'group')} />}
       detail={!groupingPending && (selected ? <KnowledgeGraphDetail node={selected} domain={domain} page={detail.data}
-        color={record && colors.get(subjectKey(record))} directNeighborCount={directCount} actions={actions} close={close} error={detail.error} />
+        color={entityColor(selected.entity, colors)} directNeighborCount={directCount} actions={actions} close={close} error={detail.error} />
         : <><p>选择节点，查看属性和关联范围。</p>{actions}</>)}
       related={!groupingPending && (selected?.kind === 'group' ? <GraphMembers view={view} node={selected} select={id => choose(id, false)} hover={setHover} highlighted={hover} colors={colors} /> : <>
           <RelatedNodeList relatedNodes={range?.relatedNodes ?? []} selectedNodeId={selected?.id ?? null} highlightedNodeId={hover}

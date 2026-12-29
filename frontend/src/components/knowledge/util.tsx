@@ -1,6 +1,7 @@
 import { wikiLabel } from '@/lib/wiki-label';
 import { defaultBase } from '@/lib/app-config';
-import { useCallback, useEffect, useSyncExternalStore, type AnchorHTMLAttributes } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type AnchorHTMLAttributes, type CSSProperties } from 'react';
+import { createPortal } from 'react-dom';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 
 /**
@@ -28,7 +29,7 @@ export function subjectKey(page: { folder_id?: string; type?: string; subject?: 
   return page.type ?? 'entity';
 }
 export type NeighborPage = { nodes: NeighborNode[]; edges: { source: string; target: string; type: string }[]; more: boolean; total?: number };
-export type ChildrenResponse = { folder: string; groups?: { value: string; count: number }[]; folders: Folder[]; pages: Page[]; page_total: number; page_has_more: boolean; sort?: { field: string; order: string } };
+export type ChildrenResponse = { folder_titles?: Record<string, string>; folder: string; groups?: { value: string; count: number }[]; folders: Folder[]; pages: Page[]; page_total: number; page_has_more: boolean; sort?: { field: string; order: string } };
 export type BacklinksResponse = { id: string; sources: { id: string; title: string; type: string }[] };
 export type SearchHit = {
   kind: 'page' | 'folder';
@@ -253,7 +254,7 @@ export function childrenQuery(domain: string, folderId: string, order: string[] 
   return {
     queryKey: ['children', domain, folderId, order, branch, path, matchFirstAny], initialPageParam: 0, staleTime: fresh,
     queryFn: ({ pageParam, signal }: { pageParam: number; signal: AbortSignal }) =>
-      read<ChildrenResponse>(base + '/' + encodeURIComponent(domain) + '/children?' + new URLSearchParams({ folder: folderId, order: JSON.stringify(order), branch: JSON.stringify(branch), path: path.length ? JSON.stringify(path) : '', match_first_any: String(matchFirstAny), offset: String(pageParam), limit: String(PAGE_SIZE) }), signal),
+      read<ChildrenResponse>(base + '/' + encodeURIComponent(domain) + '/children?' + new URLSearchParams({ folder: folderId, ...(folderId === '/' && pageParam === 0 ? { include_folder_titles: 'true' } : {}), order: JSON.stringify(order), branch: JSON.stringify(branch), path: path.length ? JSON.stringify(path) : '', match_first_any: String(matchFirstAny), offset: String(pageParam), limit: String(PAGE_SIZE) }), signal),
     getNextPageParam: (last: ChildrenResponse, all: ChildrenResponse[]) => last.page_has_more ? all.reduce((n, p) => n + p.pages.length, 0) : undefined,
   };
 }
@@ -359,19 +360,92 @@ export function prefetch(queryClient: ReturnType<typeof useQueryClient>, domain:
   else void queryClient.prefetchInfiniteQuery(neighborsQuery(domain, id));
 }
 
+const LinkPreview = lazy(() => import('./knowledge-link-preview'));
+
 export function Link({ to, domain, ...rest }: { to: string; domain: string } & Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'>) {
   const queryClient = useQueryClient();
+  const previewId = useId();
+  const timer = useRef<number | undefined>(undefined);
+  const [preview, setPreview] = useState<{ host: HTMLElement; style: CSSProperties } | null>(null);
+  const target = rest.download == null || rest.download === false ? knowledgePageTarget(to) : undefined;
+  const close = useCallback(() => {
+    window.clearTimeout(timer.current);
+    setPreview(null);
+  }, []);
+  useEffect(() => {
+    close();
+    return () => window.clearTimeout(timer.current);
+  }, [to, close]);
+  useEffect(() => {
+    if (!preview) return;
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') close(); };
+    const onScroll = (event: Event) => {
+      if (!(event.target instanceof Element && event.target.closest('.knowledge-link-preview'))) close();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('resize', close);
+    window.addEventListener('scroll', onScroll, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('resize', close);
+      window.removeEventListener('scroll', onScroll, true);
+    };
+  }, [preview, close]);
+
   if (/^(?:https?:|\/\/)/i.test(to) && canParseUrl(to, window.location.href)
       && new URL(to, window.location.href).origin !== window.location.origin) {
     return <a {...rest} href={to} target="_blank" rel="noopener noreferrer" />;
   }
   const internal = to.startsWith('?') || to.startsWith('#');
-  const warm = () => { if (to.startsWith('?')) prefetch(queryClient, domain, to); };
-  return <a {...rest} href={to} onMouseEnter={warm} onFocus={warm} onClick={e => {
-    if (!internal || rest.download || (rest.target && rest.target !== '_self') || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    e.preventDefault();
-    navigate(to);
-  }} />;
+  const warm = () => { if (to.startsWith('?')) prefetch(queryClient, target?.domain ?? domain, to); };
+  const open = (anchor: HTMLAnchorElement) => {
+    if (!target) return;
+    window.clearTimeout(timer.current);
+    if (preview) return;
+    timer.current = window.setTimeout(() => {
+      const host = anchor.closest<HTMLElement>('.knowledge-reader');
+      if (!host) return;
+      const rect = anchor.getBoundingClientRect();
+      const width = Math.min(384, window.innerWidth - 16);
+      const below = window.innerHeight - rect.bottom - 14;
+      const above = rect.top - 14;
+      const flip = below < 240 && above > below;
+      setPreview({ host, style: {
+        width,
+        left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)),
+        top: flip ? rect.top - 6 : rect.bottom + 6,
+        maxHeight: Math.min(280, flip ? above : below),
+        transform: flip ? 'translateY(-100%)' : undefined,
+      } });
+    }, 320);
+  };
+  const leave = () => {
+    window.clearTimeout(timer.current);
+    if (preview) timer.current = window.setTimeout(close, 180);
+  };
+  return <>
+    <a {...rest} href={to}
+      aria-describedby={preview && target ? [rest['aria-describedby'], previewId].filter(Boolean).join(' ') : rest['aria-describedby']}
+      onPointerEnter={e => { rest.onPointerEnter?.(e); if (e.pointerType === 'mouse') open(e.currentTarget); }}
+      onPointerLeave={e => { rest.onPointerLeave?.(e); if (e.pointerType === 'mouse') leave(); }}
+      onMouseEnter={e => { rest.onMouseEnter?.(e); warm(); }}
+      onFocus={e => { rest.onFocus?.(e); warm(); if (e.currentTarget.matches(':focus-visible')) open(e.currentTarget); }}
+      onBlur={e => { rest.onBlur?.(e); close(); }}
+      onClick={e => {
+        rest.onClick?.(e);
+        close();
+        if (!internal || rest.download || (rest.target && rest.target !== '_self') || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        navigate(to);
+      }} />
+    {preview && target && createPortal(
+      <div id={previewId} className="knowledge-link-preview" role="tooltip" style={preview.style}
+        onPointerEnter={() => window.clearTimeout(timer.current)} onPointerLeave={leave}>
+        <Suspense fallback={<p>正在加载预览…</p>}>
+          <LinkPreview {...target} />
+        </Suspense>
+      </div>, preview.host)}
+  </>;
 }
 
 export function knowledgePageTarget(href: string) {

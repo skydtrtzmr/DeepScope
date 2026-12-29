@@ -4,6 +4,7 @@ import rehypeRaw from 'rehype-raw';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
+import { backendUrl } from '@/lib/app-config';
 import type { EChartsOption } from 'echarts';
 import type { Root, Parent, PhrasingContent } from 'mdast';
 import { attachmentUrl, htmlAnchorPrefix, knowledgePageTarget, Link, localAttachmentDownload, PageTitleLink, scrollToKnowledgeAnchor } from './util';
@@ -139,17 +140,18 @@ function Chart({ source }: { source: string }) {
 }
 
 // Markdown parsing is the costliest render step: skip it unless the text or link resolution changes.
-export const Article = memo(function Article({ source, domain, link, ids, attachmentPrefix, headingPrefix }: {
-  source: string; domain: string; link: (href: string) => string; ids: Map<string, string>;
-  attachmentPrefix?: string | null; headingPrefix?: string;
+export const Article = memo(function Article({ source, domain, link, ids, attachmentPrefix, headingPrefix, preview = false }: {
+  source: string; domain: string; link: (href: string) => string; ids?: Map<string, string>;
+  attachmentPrefix?: string | null; headingPrefix?: string; preview?: boolean;
 }) {
   const heading = (tag: string) => ({ children, id: htmlId }: { children?: ReactNode; id?: string }) => {
-    const id = htmlId ?? ids.get(textOf(children));
+    const id = preview ? undefined : htmlId ?? ids?.get(textOf(children));
     return createElement(tag, { id: id && (headingPrefix ?? '') + id }, children);
   };
   return <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={[rehypeRaw, [rehypeSanitize, htmlSchema]]} components={{
     h1: heading('h1'), h2: heading('h2'), h3: heading('h3'), h4: heading('h4'),
     a: ({ node, href, id, download, children }) => {
+      if (preview) return <>{children}</>;
       const name = node?.properties.name;
       const anchor = id ?? (typeof name === 'string' ? name : undefined);
       const anchorId = anchor && (headingPrefix ?? '') + anchor;
@@ -174,13 +176,17 @@ export const Article = memo(function Article({ source, domain, link, ids, attach
       }
       return <Link domain={domain} to={to} id={anchorId} download={downloadName}>{children}</Link>;
     },
-    img: ({ node: _node, src, alt, ...props }) =>
-      <img {...props} alt={alt ?? ''} src={attachmentUrl(src || '', attachmentPrefix) || src} />,
+    img: ({ node: _node, src, alt, ...props }) => {
+      const url = src?.startsWith('$backend_url$/')
+        ? backendUrl + '/' + src.slice('$backend_url$/'.length).replace(/^\/+/, '')
+        : attachmentUrl(src || '', attachmentPrefix) || src;
+      return <img {...props} alt={alt ?? ''} src={url} loading={preview ? 'lazy' : props.loading} />;
+    },
     table: ({ node: _node, children, ...props }) =>
       <div className="knowledge-table-scroll"><table {...props}>{children}</table></div>,
     pre: ({ node, children }) => {
       const code = node?.children[0];
-      if (code?.type === 'element' && code.tagName === 'code' && Array.isArray(code.properties.className) && code.properties.className.includes('language-echarts')) {
+      if (!preview && code?.type === 'element' && code.tagName === 'code' && Array.isArray(code.properties.className) && code.properties.className.includes('language-echarts')) {
         return <Chart source={code.children.map(c => c.type === 'text' ? c.value : '').join('')} />;
       }
       return <pre>{children}</pre>;

@@ -1,7 +1,7 @@
 import type { GraphData } from '@antv/g6';
 import type { DisplaySettings } from '@/types/graph';
 import type { Projection } from '@/types/graph-view';
-import { getNodeColor } from '@/lib/graph-color';
+import { entityColor, getNodeColor } from '@/lib/graph-color';
 import { formatCanvasDimension, formatCanvasNodeLabel, nodeLabelInfo } from '@/lib/graph-label';
 
 type Point = { x: number; y: number };
@@ -26,7 +26,6 @@ export function canvasData(view: Projection, positions: Map<string, Point>, cent
   }
   const nodes = view.nodes.map(node => {
     const group = node.kind === 'group';
-    const category = node.entity?.type;
     let position = positions.get(node.id);
     if (!position) {
       const parent = positions.get(node.parentId ?? '') ?? center;
@@ -53,7 +52,7 @@ export function canvasData(view: Projection, positions: Map<string, Point>, cent
     const groupValue = labelInfo?.role === 'dimension-group' ? labelInfo.value : labelInfo?.value ?? node.label;
     const tier = Math.min(3, Math.max(0, node.depth - 1));
     const groupColor = /(?:^|：)未分类$/.test(groupValue) ? '#64748b' : getNodeColor(groupValue);
-    const fill = group ? groupColor + '38' : colors.get(category ?? '') ?? getNodeColor(category);
+    const fill = group ? groupColor + '38' : entityColor(node.entity, colors);
     const labelText = formatCanvasNodeLabel(node, display?.showCategoryLabel === true || group);
     const dimension = formatCanvasDimension(node);
     const groupLabelStyle = group ? {

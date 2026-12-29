@@ -24,6 +24,8 @@
 | 字段 | 随包配置 | 请求范围 |
 |------|------|------|
 | `defaultApiBaseUrl` | `""` | 知识库、局部图谱、附件、工作台和实时聚合。目标服务需提供对应接口。 |
+
+正文图片的 `$backend_url$` 在项目根目录 `config.json` 的 `backend_url` 中配置。前端通过 `GET /api/knowledge/runtime-config` 获取。配置为 `/proxy` 时，`$backend_url$/File/42.png` 解析为 `/proxy/File/42.png`。留空时使用当前站点根目录，修改后重启服务并刷新页面。
 | `graphApi.baseUrl` | `"http://localhost:8002"` | 标准图谱查询、展开、邻居和令牌刷新。`?api=` 只覆盖这一项。 |
 
 第三方服务的地址、接口路径和认证分别配置在 `graphApi` 的 `baseUrl`、`endpoints` 和 `auth` 下。兼容旧版 `thirdPartyGraph` 配置块和顶层 `apiBaseUrl`、`apiEndpoints` 和 `auth`，新旧字段并存时优先使用对应的新字段。

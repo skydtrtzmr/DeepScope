@@ -1,6 +1,6 @@
 import type { Projection, ViewNode } from '@/types/graph-view';
 import { RelatedNodeList } from '../graph/associated-node--list';
-import { getNodeColor } from '@/lib/graph-color';
+import { entityColor, getNodeColor } from '@/lib/graph-color';
 import { formatNodeLabel, nodeCategoryLabel, nodeValueLabel } from '@/lib/graph-label';
 
 export function nodeName(node: ViewNode) {
@@ -15,10 +15,9 @@ export function GraphMembers({ view, node, select, hover, highlighted, colors }:
   const members = view.nodes.filter(n => children.has(n.id));
   if (!members.length) return null;
   const nodes = members.map(member => {
-    const type = member.entity?.type;
     const label = nodeValueLabel(member);
     const category = nodeCategoryLabel(member);
-    return { id: member.id, label, category, depth: 1, style: { fill: type ? colors.get(type) ?? getNodeColor(type) : getNodeColor(label) },
+    return { id: member.id, label, category, depth: 1, style: { fill: member.entity ? entityColor(member.entity, colors) : getNodeColor(label) },
       description: member.count == null ? undefined : `${member.count} 个实体` };
   });
   return <RelatedNodeList title={members.every(member => member.kind === 'group') ? '下级分类' : '包含的实体'} showDepth={false}

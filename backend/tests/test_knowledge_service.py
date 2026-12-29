@@ -28,6 +28,22 @@ def knowledge_client(tmp_path, monkeypatch):
         yield client, input_dir
 
 
+def test_runtime_image_config(knowledge_client, tmp_path, monkeypatch):
+    from knowledge import app as service
+    from knowledge.config import load_settings
+
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"backend_url": " https://files.example.org/proxy/ "}), encoding="utf8")
+    monkeypatch.setattr(service, "settings", load_settings(config))
+    client, _ = knowledge_client
+    assert client.get("/api/knowledge/runtime-config").json() == {
+        "backend_url": "https://files.example.org/proxy"
+    }
+    config.write_text("{}", encoding="utf8")
+    monkeypatch.setattr(service, "settings", load_settings(config))
+    assert client.get("/api/knowledge/runtime-config").json() == {"backend_url": ""}
+
+
 def test_u3_request_log(knowledge_client, tmp_path):
     client, _ = knowledge_client
     logs = tmp_path / "data" / "u3-logs"
