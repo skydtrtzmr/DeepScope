@@ -33,20 +33,20 @@ export function FolderListing({ domain, folderId }: { domain: string; folderId: 
   );
 }
 
-export function ClassificationContents({ domain, folderId, path, matchFirstAny = false }: {
-  domain: string; folderId: string; path: DimensionPath; matchFirstAny?: boolean;
+export function ClassificationContents({ domain, folderId, path, matchFirstAny = false, sourceNode = '' }: {
+  domain: string; folderId: string; path: DimensionPath; matchFirstAny?: boolean; sourceNode?: string;
 }) {
   const { order, query } = useAggregation(domain, folderId);
   if (query.isPending) return <p>正在读取分类…</p>;
   return <div className="folder-listing">
-    <FolderContents {...{ domain, folderId, order, path, matchFirstAny }} />
+    <FolderContents {...{ domain, folderId, order, path, matchFirstAny, sourceNode }} />
   </div>;
 }
 
-function FolderContents({ domain, folderId, order, path, matchFirstAny = false }: {
-  domain: string; folderId: string; order: string[]; path: DimensionPath; matchFirstAny?: boolean;
+function FolderContents({ domain, folderId, order, path, matchFirstAny = false, sourceNode = '' }: {
+  domain: string; folderId: string; order: string[]; path: DimensionPath; matchFirstAny?: boolean; sourceNode?: string;
 }) {
-  const children = useChildren(domain, folderId, order, [], true, path, matchFirstAny);
+  const children = useChildren(domain, folderId, order, [], true, path, matchFirstAny, sourceNode);
   const { hiddenFolders } = useDirectoryVisibility();
   const first = children.data?.pages[0];
   const pages = children.data?.pages.flatMap(batch => batch.pages) ?? [];
@@ -62,7 +62,7 @@ function FolderContents({ domain, folderId, order, path, matchFirstAny = false }
     </section>}
     {field && first.groups?.map(group => {
       const next: DimensionPath = [...path, [field, group.value]];
-      return <ClassificationCard key={classificationAddress(domain, folderId, next, matchFirstAny)} {...{ domain, folderId, order, matchFirstAny }} path={next} count={group.count} />;
+      return <ClassificationCard key={classificationAddress(domain, folderId, next, matchFirstAny, sourceNode)} {...{ domain, folderId, order, matchFirstAny, sourceNode }} path={next} count={group.count} />;
     })}
     {pages.length > 0 && <section className="page-list">
       <ul className="page-list-ul">{pages.map(page => <li key={page.id} className="page-item">
@@ -78,8 +78,8 @@ function FolderContents({ domain, folderId, order, path, matchFirstAny = false }
   </>;
 }
 
-function ClassificationCard({ domain, folderId, order, path, count, matchFirstAny }: {
-  domain: string; folderId: string; order: string[]; path: DimensionPath; count: number; matchFirstAny: boolean;
+function ClassificationCard({ domain, folderId, order, path, count, matchFirstAny, sourceNode }: {
+  domain: string; folderId: string; order: string[]; path: DimensionPath; count: number; matchFirstAny: boolean; sourceNode: string;
 }) {
   const [open, setOpen] = useState(false);
   const [field, value] = path[path.length - 1];
@@ -91,7 +91,7 @@ function ClassificationCard({ domain, folderId, order, path, count, matchFirstAn
         aria-expanded={open} aria-controls={contentsId} onClick={() => setOpen(!open)}>
         <ChevronRight className={open ? 'classification-chevron is-open' : 'classification-chevron'} size={15} aria-hidden="true" />
       </button>
-      <Link className="classification-link" domain={domain} to={classificationAddress(domain, folderId, path, matchFirstAny)}>
+      <Link className="classification-link" domain={domain} to={classificationAddress(domain, folderId, path, matchFirstAny, sourceNode)}>
         <Layers className="classification-icon" size={16} aria-hidden="true" />
         <span className="classification-value">{label}</span>
         <span className="dir-group-count" aria-label={count + ' 个条目'}>{count}</span>
@@ -99,7 +99,7 @@ function ClassificationCard({ domain, folderId, order, path, count, matchFirstAn
       </Link>
     </div>
     <div id={contentsId} className="folder-classification-body" hidden={!open}>
-      {open && <FolderContents {...{ domain, folderId, order, path, matchFirstAny }} />}
+      {open && <FolderContents {...{ domain, folderId, order, path, matchFirstAny, sourceNode }} />}
     </div>
   </div>;
 }

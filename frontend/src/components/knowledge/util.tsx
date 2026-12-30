@@ -49,10 +49,11 @@ export type DimensionValueResponse = ScopeGraphResponse & {
   field: string;
   value: string;
   scope: string;
+  source_node?: { id: string; title: string };
   groups: { folder: string; title: string; pages: { id: string; title: string; date?: string | null }[] }[];
 };
 export type DimensionPath = [field: string, value: string][];
-export type Location = { knowledge: string | null; folder: string | null; page: string | null; dimension: string | null; value: string | null; scope: string | null; path: DimensionPath; matchFirstAny: boolean; key: string; canGoBack: boolean; canGoForward: boolean };
+export type Location = { knowledge: string | null; folder: string | null; page: string | null; dimension: string | null; value: string | null; scope: string | null; path: DimensionPath; matchFirstAny: boolean; sourceNode: string; subtree: boolean; key: string; canGoBack: boolean; canGoForward: boolean };
 
 export const domainBase = defaultBase + '/api/domain/';
 export const base = defaultBase + '/api/knowledge/domains';
@@ -79,17 +80,24 @@ export function configAddress(domain?: string, folder?: string) {
   return '?' + params;
 }
 
-export function dimensionAddress(domain: string, field: string, value: string, scope?: string, path: DimensionPath = [], matchFirstAny = false) {
+export function dimensionAddress(domain: string, field: string, value: string, scope?: string, path: DimensionPath = [], matchFirstAny = false, sourceNode = '', subtree = false) {
   const params: Record<string, string> = { knowledge: domain, dimension: field, value };
   if (scope) params.scope = scope;
   if (path.length) params.path = JSON.stringify(path);
   if (matchFirstAny) params.match_first_any = 'true';
+  if (sourceNode) params.source_node = sourceNode;
+  if (subtree) params.subtree = 'true';
   return '?' + new URLSearchParams(params);
 }
 
-export function classificationAddress(domain: string, folder: string, path: DimensionPath, matchFirstAny = false) {
+export function classificationAddress(domain: string, folder: string, path: DimensionPath, matchFirstAny = false, sourceNode = '', subtree = false) {
+  if (!path.length) {
+    const params = new URLSearchParams({ knowledge: domain, subject: folder });
+    if (sourceNode) params.set('source_node', sourceNode);
+    return '?' + params;
+  }
   const [field, value] = path[path.length - 1];
-  return dimensionAddress(domain, field, value, folder.replace(/^\/+|\/+$/g, ''), path, matchFirstAny);
+  return dimensionAddress(domain, field, value, folder.replace(/^\/+|\/+$/g, ''), path, matchFirstAny, sourceNode, subtree);
 }
 
 function readDimensionPath(raw: string | null): DimensionPath {
@@ -134,9 +142,11 @@ function readLocation(): Location {
     page: params.get('page'),
     dimension: params.get('dimension'),
     value: params.get('value'),
-    scope: params.get('scope'),
+    scope: params.get('subject') || params.get('scope'),
     path: readDimensionPath(params.get('path')),
     matchFirstAny: params.get('match_first_any') === 'true',
+    sourceNode: params.get('source_node') ?? '',
+    subtree: params.has('subject') || params.get('subtree') === 'true',
     key: entry.id,
     canGoBack: entry.index > 0,
     canGoForward: entry.index < lastIndex,
@@ -250,11 +260,11 @@ export function searchQuery(domain: string, q: string, limit = 12) {
   };
 }
 
-export function childrenQuery(domain: string, folderId: string, order: string[] = [], branch: string[] = [], path: DimensionPath = [], matchFirstAny = false) {
+export function childrenQuery(domain: string, folderId: string, order: string[] = [], branch: string[] = [], path: DimensionPath = [], matchFirstAny = false, sourceNode = '') {
   return {
-    queryKey: ['children', domain, folderId, order, branch, path, matchFirstAny], initialPageParam: 0, staleTime: fresh,
+    queryKey: ['children', domain, folderId, order, branch, path, matchFirstAny, sourceNode], initialPageParam: 0, staleTime: fresh,
     queryFn: ({ pageParam, signal }: { pageParam: number; signal: AbortSignal }) =>
-      read<ChildrenResponse>(base + '/' + encodeURIComponent(domain) + '/children?' + new URLSearchParams({ folder: folderId, ...(folderId === '/' && pageParam === 0 ? { include_folder_titles: 'true' } : {}), order: JSON.stringify(order), branch: JSON.stringify(branch), path: path.length ? JSON.stringify(path) : '', match_first_any: String(matchFirstAny), offset: String(pageParam), limit: String(PAGE_SIZE) }), signal),
+      read<ChildrenResponse>(base + '/' + encodeURIComponent(domain) + '/children?' + new URLSearchParams({ folder: folderId, ...(folderId === '/' && pageParam === 0 ? { include_folder_titles: 'true' } : {}), order: JSON.stringify(order), branch: JSON.stringify(branch), path: path.length ? JSON.stringify(path) : '', match_first_any: String(matchFirstAny), source_node: sourceNode, offset: String(pageParam), limit: String(PAGE_SIZE) }), signal),
     getNextPageParam: (last: ChildrenResponse, all: ChildrenResponse[]) => last.page_has_more ? all.reduce((n, p) => n + p.pages.length, 0) : undefined,
   };
 }
@@ -267,11 +277,11 @@ export function dimensionsQuery(domain: string, scope: string) {
   };
 }
 
-export function dimensionValueQuery(domain: string, field: string, value: string, scope: string, path: DimensionPath = [], matchFirstAny = false, graphOrders: Record<string, string[]> = {}) {
+export function dimensionValueQuery(domain: string, field: string, value: string, scope: string, path: DimensionPath = [], matchFirstAny = false, graphOrders: Record<string, string[]> = {}, sourceNode = '', subtree = false) {
   return {
-    queryKey: ['dimension-value', domain, field, value, scope, path, matchFirstAny, graphOrders], staleTime: dimensionFresh,
+    queryKey: ['dimension-value', domain, field, value, scope, path, matchFirstAny, graphOrders, sourceNode, subtree], staleTime: dimensionFresh,
     queryFn: ({ signal }: { signal: AbortSignal }) =>
-      read<DimensionValueResponse>(base + '/' + encodeURIComponent(domain) + '/dimension-value?' + new URLSearchParams({ field, value, scope, path: path.length ? JSON.stringify(path) : '', match_first_any: String(matchFirstAny), graph_orders: JSON.stringify(graphOrders) }), signal),
+      read<DimensionValueResponse>(base + '/' + encodeURIComponent(domain) + '/dimension-value?' + new URLSearchParams({ field, value, scope, path: path.length ? JSON.stringify(path) : '', match_first_any: String(matchFirstAny), graph_orders: JSON.stringify(graphOrders), source_node: sourceNode, subtree: String(subtree) }), signal),
   };
 }
 
@@ -285,8 +295,8 @@ export function registerChildren(res: ChildrenResponse) {
   for (const p of res.pages) pageNames.set(p.id.toLowerCase(), p.id);
 }
 
-export function useChildren(domain: string, folderId: string, order: string[] = [], branch: string[] = [], enabled = true, path: DimensionPath = [], matchFirstAny = false) {
-  const query = useInfiniteQuery({ ...childrenQuery(domain, folderId, order, branch, path, matchFirstAny), enabled });
+export function useChildren(domain: string, folderId: string, order: string[] = [], branch: string[] = [], enabled = true, path: DimensionPath = [], matchFirstAny = false, sourceNode = '') {
+  const query = useInfiniteQuery({ ...childrenQuery(domain, folderId, order, branch, path, matchFirstAny, sourceNode), enabled });
   useEffect(() => {
     for (const res of query.data?.pages ?? []) registerChildren(res);
   }, [query.data]);
@@ -349,7 +359,8 @@ export function prefetch(queryClient: ReturnType<typeof useQueryClient>, domain:
   const params = new URLSearchParams(to);
   const field = params.get('dimension'), value = params.get('value');
   if (field && value !== null) {
-    void queryClient.prefetchQuery(dimensionValueQuery(domain, field, value, params.get('scope') ?? '', readDimensionPath(params.get('path')), params.get('match_first_any') === 'true'));
+    void queryClient.prefetchQuery(dimensionValueQuery(domain, field, value, params.get('scope') ?? '', readDimensionPath(params.get('path')),
+      params.get('match_first_any') === 'true', {}, params.get('source_node') ?? '', params.get('subtree') === 'true'));
     return;
   }
   const folder = !params.has('page');

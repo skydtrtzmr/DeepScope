@@ -396,8 +396,15 @@ def matches_classification(frontmatter, pairs, match_first_any=False):
     return True
 
 
+def direct_neighbor_ids(db, node_id):
+    return {row[0] for row in db.execute(
+        "SELECT target FROM edges WHERE type!='tag' AND source=? UNION "
+        "SELECT source FROM edges WHERE type!='tag' AND target=?", (node_id, node_id),
+    ) if row[0] != node_id}
+
+
 @router.get("/{domain}/children")
-def children(domain: str, folder: str = "/", order: str = "[]", branch: str = "[]", path: str = "", match_first_any: bool = False, offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=200), include_folder_titles: bool = False):
+def children(domain: str, folder: str = "/", order: str = "[]", branch: str = "[]", path: str = "", match_first_any: bool = False, offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=200), include_folder_titles: bool = False, source_node: str = ""):
     """Direct children of a folder, shared by the directory tree and the folder listing.
 
     Folders are returned whole (usually few); pages are naturally sorted and paginated.
@@ -423,6 +430,9 @@ def children(domain: str, folder: str = "/", order: str = "[]", branch: str = "[
         all_pages = db.execute(
             "SELECT id,title,folder_id,frontmatter FROM nodes WHERE type='entity' AND folder_id=?", (folder,)
         ).fetchall()
+        if source_node:
+            neighbors = direct_neighbor_ids(db, source_node)
+            all_pages = [row for row in all_pages if row["id"] in neighbors]
         all_pages.sort(key=lambda r: (natural_key(r["title"]), r["id"]))
         all_pages = _apply_sort(all_pages, dimension_settings(domain, folder)["sort"])
         settings = dimension_settings(domain, folder)
@@ -463,7 +473,7 @@ def children(domain: str, folder: str = "/", order: str = "[]", branch: str = "[
             **catalog,
             "folder": folder,
             "groups": groups,
-            "folders": [{"id": r["id"], "parent_id": r["parent_id"], "title": r["title"], "kind": "static"} for r in child_folders if not values and not pairs],
+            "folders": [{"id": r["id"], "parent_id": r["parent_id"], "title": r["title"], "kind": "static"} for r in child_folders if not values and not pairs and not source_node],
             "pages": pages,
             "page_total": total,
             "page_has_more": offset + limit < total,
@@ -676,10 +686,18 @@ def folder_graph(domain: str, folder: str = "/", graph_orders: str = "{}", root_
 
 
 @router.get("/{domain}/dimension-value")
-def dimension_value(domain: str, field: str = Query(...), value: str = Query(...), scope: str = "", path: str = "", match_first_any: bool = False, graph_orders: str = ""):
+def dimension_value(domain: str, field: str = Query(...), value: str = Query(...), scope: str = "", path: str = "", match_first_any: bool = False, graph_orders: str = "", source_node: str = "", subtree: bool = False):
     """某个维度值下的实体集合：按目录分组的列表 + 两端均在集合内的关系子图（最多 100 个节点）。"""
     scope_key = _normalize_scope(scope)
     pages = [page for page in entity_index(domain) if _in_scope(page, scope_key)]
+    with reader(domain) as db:
+        folder_titles = dict(db.execute("SELECT id,title FROM folders"))
+        source = None
+        if source_node:
+            neighbors = direct_neighbor_ids(db, source_node)
+            pages = [page for page in pages if page["id"] in neighbors]
+            row = db.execute("SELECT title FROM nodes WHERE id=?", (source_node,)).fetchone()
+            source = {"id": source_node, "title": row["title"] if row else source_node}
     if path:
         try:
             filters = classification_filters(path)
@@ -688,8 +706,12 @@ def dimension_value(domain: str, field: str = Query(...), value: str = Query(...
         except ValueError as exc:
             raise HTTPException(400, "无效的分类路径") from exc
         folder_id = "/" + scope_key.strip("/")
-        matched = [page for page in pages if page["folder_id"] == folder_id and
+        matched = [page for page in pages if (subtree or page["folder_id"] == folder_id) and
                    matches_classification(page["frontmatter"], filters, match_first_any)]
+    elif subtree and scope_key and not field and not value:
+        # A subject group covers its whole folder tree before any dimension is selected.
+        filters = []
+        matched = pages
     else:
         filters = [[field, value]]
         matched = [page for page in pages if _match_value(page["frontmatter"].get(field), value)]
@@ -698,8 +720,6 @@ def dimension_value(domain: str, field: str = Query(...), value: str = Query(...
         groups_map.setdefault(page["folder_id"], []).append(
             {"id": page["id"], "title": page["title"], "date": _page_date(page)})
     groups = []
-    with reader(domain) as db:
-        folder_titles = {row["id"]: row["title"] for row in db.execute("SELECT id,title FROM folders")}
     for folder_id, items in groups_map.items():
         items.sort(key=lambda item: (natural_key(item["title"]), item["id"]))
         groups.append({"folder": folder_id, "title": folder_titles.get(folder_id, folder_id), "pages": items})
@@ -707,6 +727,7 @@ def dimension_value(domain: str, field: str = Query(...), value: str = Query(...
     return {
         "field": field, "value": value, "scope": scope, "count": len(matched),
         "groups": groups,
+        **({"source_node": source} if source is not None else {}),
         "subgraph": scope_subgraph(domain, matched, filters, graph_orders),
     }
 
@@ -951,6 +972,8 @@ def neighbor_groups(domain: str, request: NeighborGroupQuery):
                     "dimensionLabel": dimension,
                     "count": len(members),
                     "path": [*branch, value],
+                    "classification_path": [[field, entry] for field, entry in zip(fields, [*branch[1:], value])
+                                            if entry is not None] if dimension else [],
                 })
             else:
                 loose.extend(members)

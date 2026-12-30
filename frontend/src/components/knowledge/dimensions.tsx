@@ -37,9 +37,10 @@ function availableNeighbors(source: string, pages: NeighborPage[], subjectTitles
   };
 }
 
-function ScopeGraph({ data, domain, contextId, path, matchFirstAny, title, expandedOnly, externalOpen, onDismiss }: {
+function ScopeGraph({ data, domain, contextId, path, matchFirstAny, title, expandedOnly, externalOpen, onDismiss, sourceNode = '' }: {
   title: string; expandedOnly?: boolean; externalOpen?: boolean; onDismiss?: () => void;
   data: ScopeGraphResponse; domain: string; contextId: string; path: DimensionPath; matchFirstAny: boolean;
+  sourceNode?: string;
 }) {
   const { colors, titles: subjectTitles } = useSubjectCatalog(domain);
   const [selected, select] = useState<string | null>(null);
@@ -67,7 +68,7 @@ function ScopeGraph({ data, domain, contextId, path, matchFirstAny, title, expan
         read<ScopeGraphResponse>(base + '/' + encodeURIComponent(domain) + '/folder-graph?' + params, signal) };
     }
     const [field, value] = branch.path[branch.path.length - 1];
-    return dimensionValueQuery(domain, field, value, branch.folder, branch.path, matchFirstAny, orders);
+    return dimensionValueQuery(domain, field, value, branch.folder, branch.path, matchFirstAny, orders, sourceNode);
   }), combine: combineBranches });
   const { view, branches, branchData, shown } = useMemo(() => {
     const nodes = new Map<string, ViewNode>();
@@ -119,7 +120,7 @@ function ScopeGraph({ data, domain, contextId, path, matchFirstAny, title, expan
   const selectedNode = view.nodes.find(n => n.id === selected);
   const selectedEntity = selectedNode?.kind === 'entity' ? selectedNode : undefined;
   const neighborOptions = neighborsQuery(domain, selectedEntity?.id ?? '');
-  const neighbors = useInfiniteQuery({ ...neighborOptions, enabled: large && !!selectedEntity });
+  const neighbors = useInfiniteQuery({ ...neighborOptions, enabled: large && !!selectedEntity && !sourceNode });
   const pages = neighbors.data?.pages ?? EMPTY_NEIGHBOR_PAGES;
   const nextNeighbors = useMemo(() => selectedEntity && takeScopeBatch(view, availableNeighbors(selectedEntity.id, pages, subjectTitles), batchSize, NODE_LIMIT),
     [batchSize, pages, selectedEntity, subjectTitles, view]);
@@ -198,7 +199,7 @@ function ScopeGraph({ data, domain, contextId, path, matchFirstAny, title, expan
   function nodeAddress(node: ViewNode) {
     const branch = branches.get(node.id);
     if (branch && !branch.path.length) return address(domain, branch.folder, true);
-    return branch ? classificationAddress(domain, branch.folder, branch.path, matchFirstAny) : address(domain, node.id);
+    return branch ? classificationAddress(domain, branch.folder, branch.path, matchFirstAny, sourceNode) : address(domain, node.id);
   }
   const graphData = useMemo(() => ({ nodes: view.nodes.map(node => ({ ...node,
     category: node.entity?.typeLabel, style: { fill: entityColor(node.entity, colors) },
@@ -243,14 +244,18 @@ function ScopeGraph({ data, domain, contextId, path, matchFirstAny, title, expan
     onClick={() => toggle(selectedNode)}>{selectedNode.expanded ? '收起分类' : '展开分类'}</button>;
   const actions = selectedNode && <div className="local-graph-actions">
     {toggleButton}
+    {branch?.path.length ? <button type="button" onClick={() => {
+      dialog.current?.close();
+      navigate(nodeAddress(selectedNode));
+    }}>打开聚合页</button> : null}
     {more}
-    {selectedEntity && <>
+    {selectedEntity && !sourceNode && <>
       <button disabled={busy || neighbors.isFetching || !(nextNeighbors?.nodes.length || (!atLimit && neighbors.hasNextPage))}
         onClick={() => void explore()}>{exploring ? '正在探索…' : '探索更多'}</button>
       {neighbors.isError && !neighbors.data && <button onClick={() => void neighbors.refetch()}>重试</button>}
     </>}
-    <Link domain={domain} to={nodeAddress(selectedNode)}>打开详情</Link>
-    {selectedEntity && <small>已载入 {directPeers.size} / {pages[0]?.total ?? '…'}</small>}
+    {!branch?.path.length && <Link domain={domain} to={nodeAddress(selectedNode)}>打开详情</Link>}
+    {selectedEntity && !sourceNode && <small>已载入 {directPeers.size} / {pages[0]?.total ?? '…'}</small>}
     {selectedSubgraph && <small>已展开 {visibleMembers} / {selectedSubgraph.nodes.length}</small>}
   </div>;
   return <>
@@ -329,13 +334,23 @@ function BreadcrumbValue({ domain, folder, value }: { domain: string; folder: st
   return useDimensionValueLabel(domain, folder, value);
 }
 
-export function DimensionValue({ domain, field, value, scope, path, matchFirstAny = false }: { domain: string; field: string; value: string; scope: string; path: DimensionPath; matchFirstAny?: boolean }) {
+export function DimensionValue({ domain, field, value, scope, path, matchFirstAny, sourceNode, subtree }: {
+  domain: string; field: string; value: string; scope: string; path: DimensionPath;
+  matchFirstAny: boolean; sourceNode: string; subtree: boolean;
+}) {
   const orders = useAggregationOrders();
   const folderId = scope ? '/' + scope : '/';
   const folderTitle = useFolderTitle(domain, folderId);
-  const label = useDimensionValueLabel(domain, folderId, value);
-  const query = useQuery(dimensionValueQuery(domain, field, value, scope, path, matchFirstAny, orders));
+  const valueLabel = useDimensionValueLabel(domain, folderId, value);
+  const label = field ? valueLabel : wikiLabel(folderTitle);
+  const filters: DimensionPath = path.length || !field ? path : [[field, value]];
+  const matchFirst = matchFirstAny || (!!field && !path.length);
+  const clearSourceAddress = field
+    ? dimensionAddress(domain, field, value, scope, path, matchFirstAny, '', subtree)
+    : classificationAddress(domain, folderId, []);
+  const query = useQuery(dimensionValueQuery(domain, field, value, scope, path, matchFirstAny, orders, sourceNode, subtree));
   const data = query.data;
+  const graphKey = JSON.stringify([domain, scope, field, value, path, matchFirstAny, orders, sourceNode, subtree]);
   return (
     <div className="dim-value">
       {path.length > 0 && <nav className="breadcrumb" aria-label="分类路径">
@@ -343,12 +358,12 @@ export function DimensionValue({ domain, field, value, scope, path, matchFirstAn
         {path.map(([key, entry], i) => <span key={i} className="breadcrumb-seg">
           <span aria-hidden="true">›</span>
           {i === path.length - 1 ? <span aria-current="page"><small>{key}</small> {label}</span> :
-            <Link domain={domain} to={classificationAddress(domain, scope, path.slice(0, i + 1), matchFirstAny)}><small>{key}</small> <BreadcrumbValue domain={domain} folder={folderId} value={entry} /></Link>}
+            <Link domain={domain} to={classificationAddress(domain, scope, path.slice(0, i + 1), matchFirstAny, sourceNode, subtree)}><small>{key}</small> <BreadcrumbValue domain={domain} folder={folderId} value={entry} /></Link>}
         </span>)}
       </nav>}
       <h1 className="page-title">
         {label}
-        <span className="dim-field-badge">{field}</span>
+        <span className="dim-field-badge">{field || '主体'}</span>
       </h1>
       {query.error ? <p role="alert">{(query.error as Error).message}</p> : !data ? (
         <p className="dim-status">正在统计维度值…</p>
@@ -356,27 +371,31 @@ export function DimensionValue({ domain, field, value, scope, path, matchFirstAn
         <>
           <div className="dim-filter-bar">
             <span>共 {data.count} 个实体</span>
-            {scope && (
+            {scope && field && (
               <span className="dim-scope-chip">
                 来自 {wikiLabel(folderTitle)}
-                <button type="button" aria-label="清除范围" onClick={() => navigate(dimensionAddress(domain, field, value))}>×</button>
+                <button type="button" aria-label="清除范围" onClick={() => navigate(dimensionAddress(domain, field, value, undefined, [], false, sourceNode))}>×</button>
               </span>
             )}
+            {sourceNode && <span className="dim-scope-chip">
+              关联来源 <Link domain={domain} to={address(domain, sourceNode)}>{wikiLabel(data.source_node?.title ?? sourceNode)}</Link>
+              <button type="button" onClick={() => navigate(clearSourceAddress)}>清除上下文</button>
+            </span>}
           </div>
 
-          <ScopeGraph title={label + '的范围图谱'} key={JSON.stringify([domain, scope, field, value, path, orders])} data={data} domain={domain} contextId={JSON.stringify([domain, field, value, scope, path, orders])}
-            path={path.length ? path : [[field, value]]} matchFirstAny={!path.length || matchFirstAny} />
+          <ScopeGraph title={label + '的范围图谱'} key={graphKey} data={data} domain={domain} contextId={graphKey}
+            path={filters} matchFirstAny={matchFirst} sourceNode={sourceNode} />
 
           <div className="dim-group-list">
-            {path.length > 0 ? (
-              <ClassificationContents domain={domain} folderId={folderId} path={path} matchFirstAny={matchFirstAny} />
+            {!data.count ? <p className="page-list-empty">当前范围内没有匹配的文档。</p> : path.length > 0 && !subtree ? (
+              <ClassificationContents domain={domain} folderId={folderId} path={path} matchFirstAny={matchFirstAny} sourceNode={sourceNode} />
             ) : data.groups.map(group => (
               <section className="dim-group" key={group.folder}>
                 <h3 className="dim-group-title">
                   {wikiLabel(group.title)}
                   <span className="dim-group-count">{group.pages.length}</span>
                 </h3>
-                <ClassificationContents domain={domain} folderId={group.folder} path={[[field, value]]} matchFirstAny />
+                <ClassificationContents domain={domain} folderId={group.folder} path={filters} matchFirstAny={matchFirst} sourceNode={sourceNode} />
               </section>
             ))}
           </div>

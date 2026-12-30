@@ -285,3 +285,59 @@ def test_global_graph_hides_subtrees_only_in_aggregation(knowledge_client, tmp_p
     assert expanded["count"] == 2
     assert {n["id"] for n in expanded["subgraph"]["nodes"]} == {"b", "c"}
     assert client.get(base + "/neighbors?id=root").json()["total"] == 3
+
+
+def test_dimension_page_keeps_source_context_in_graph_and_members(knowledge_client):
+    client, root = knowledge_client
+    domain = "source-context"
+    source = root / domain
+    files = {
+        "origin.md": "---\ntitle: 项目甲\n---\n[[outgoing]] [[closed]] [[origin]]",
+        "Tasks/outgoing.md": "---\nOwner: Team\nStatus: Open\n---\n[[origin]] [[incoming]]",
+        "Tasks/Sub/incoming.md": "---\nOwner: Team\nStatus: Open\n---\n[[origin]]",
+        "Tasks/closed.md": "---\nOwner: Team\nStatus: Closed\n---\n",
+        "Tasks/unrelated.md": "---\nOwner: Team\nStatus: Open\n---\n",
+        "Other/outside.md": "---\nOwner: Team\nStatus: Open\n---\n[[origin]]",
+    }
+    assert client.post(f"/api/domain/{domain}", json={}).status_code == 201
+    assert client.put(f"/api/domain/{domain}/subject/Tasks",
+                      json={"aggregation_fields": ["Owner", "Status"]}).status_code == 200
+    for path, content in files.items():
+        file = source / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(content, encoding="utf8")
+    builder.build_snapshot(source, storage.SNAPSHOTS)
+    with storage.connection() as db:
+        db.execute("INSERT INTO publications VALUES (?, ?, 'v1')", (domain, domain + ".sqlite"))
+
+    base = f"/api/knowledge/domains/{domain}"
+    response = client.post(base + "/neighbor-groups", json={"id": "origin", "fields": [], "path": ["/Tasks"]})
+    assert response.status_code == 200, response.text
+    group = next(item for item in response.json()["groups"] if item["value"] == "Open")
+    assert group["path"] == ["/Tasks", None, "Open"]
+    assert group["classification_path"] == [["Status", "Open"]]
+    assert group["count"] == 2
+
+    params = {"field": "Status", "value": "Open", "scope": "Tasks", "subtree": True,
+              "path": json.dumps(group["classification_path"])}
+    response = client.get(base + "/dimension-value", params={**params, "source_node": "origin"})
+    assert response.status_code == 200
+    filtered = response.json()
+    assert filtered["source_node"] == {"id": "origin", "title": "项目甲"}
+    assert filtered["count"] == 2
+    assert {node["id"] for node in filtered["subgraph"]["nodes"]} == {"outgoing", "incoming"}
+    assert filtered["subgraph"]["edges"] == [{"source": "outgoing", "target": "incoming"}]
+    assert {page["id"] for item in filtered["groups"] for page in item["pages"]} == {"outgoing", "incoming"}
+
+    members = client.get(base + "/children", params={"folder": "/Tasks", "path": params["path"],
+                                                     "source_node": "origin"}).json()
+    assert members["page_total"] == 1
+    assert [page["id"] for page in members["pages"]] == ["outgoing"]
+    expanded = client.get(base + "/dimension-value", params={**params, "scope": "Tasks/Sub",
+                                                            "subtree": False, "source_node": "origin"}).json()
+    assert [node["id"] for node in expanded["subgraph"]["nodes"]] == ["incoming"]
+    cleared = client.get(base + "/dimension-value", params=params).json()
+    assert "source_node" not in cleared
+    assert cleared["count"] == 3
+    assert {node["id"] for node in cleared["subgraph"]["nodes"]} == {"outgoing", "incoming", "unrelated"}
+    assert client.get(base + "/dimension-value", params={**params, "source_node": "missing"}).json()["count"] == 0

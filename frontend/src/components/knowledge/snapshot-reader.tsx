@@ -8,8 +8,8 @@ import { keepPreviousData, useInfiniteQuery, useQueries, useQuery, type UseQuery
 import { ExplorerCanvas, GraphDarkMode } from '../graph/explorer-canvas';
 import type { Projection, ViewNode } from '@/types/graph-view';
 import {
-  address, base, domainBase, subjectKey, fresh, Link, navigate, neighborsQuery, pageQuery,
-  read, restoreScroll, stepHistory, useKnowledgeLinks, useLocation, type Body, type NeighborNode, type NeighborPage,
+  address, base, classificationAddress, domainBase, subjectKey, fresh, Link, navigate, neighborsQuery, pageQuery,
+  read, restoreScroll, stepHistory, useKnowledgeLinks, useLocation, type Body, type DimensionPath, type NeighborNode, type NeighborPage,
 } from './util';
 import { AggregationPanel, AggregationPreferences, useAggregation, useAggregationOrders, useSubjectCatalog, useRelatedExpansionThreshold } from './aggregation-preferences';
 import { LOCAL_GRAPH_NODE_LABEL_FONT_SIZE, LocalGraphExplorer } from './local-graph-explorer';
@@ -29,6 +29,7 @@ import './snapshot-reader.css';
 // Neighbours are aggregated (not filtered): grouped into one node per value of the
 type GroupPage = NeighborPage & { groups: {
   value: string; label: string; count: number; path?: (string | null)[];
+  classification_path?: DimensionPath;
   kind?: 'subject-group' | 'dimension-group'; subject?: string; dimension?: string; dimensionLabel?: string;
 }[] };
 const groupResults = (queries: UseQueryResult<GroupPage>[]) => ({ pages: queries.map(q => q.data), error: queries.find(q=>q.error)?.error?.message });
@@ -135,9 +136,10 @@ function Related({ domain, page, config }: { domain: string; page: Body; config?
     }
     return result;
   }, [relations, page.id]);
-  const view = useMemo<Projection>(() => {
+  const { view, groupAddresses } = useMemo(() => {
     const nodes: ViewNode[] = [];
     const edges: Projection['edges'] = [];
+    const groupAddresses = new Map<string, string>();
     const seen = new Set<string>();
     function addEntity(page: NeighborNode, depth: number, parentId?: string) {
       if (seen.has(page.id)) return;
@@ -156,6 +158,9 @@ function Related({ domain, page, config }: { domain: string; page: Body; config?
       for (const g of slice.groups) {
         const id=JSON.stringify(g.path ? [anchor,...g.path] : [...JSON.parse(key),g.value]);
         const subjectGroup = g.kind === 'subject-group' || (!g.kind && depth === 1);
+        if (subjectGroup || g.classification_path?.length) {
+          groupAddresses.set(id, classificationAddress(domain, g.path?.[0] ?? g.value, g.classification_path ?? [], false, anchor, true));
+        }
         const labelInfo = subjectGroup
           ? { role: 'subject-group' as const, subject: g.subject ?? g.label, value: g.subject ?? g.label }
           : { role: 'dimension-group' as const, subject: g.subject, dimension: g.dimension ?? '', dimensionLabel: g.dimensionLabel, value: g.value };
@@ -198,8 +203,8 @@ function Related({ domain, page, config }: { domain: string; page: Body; config?
       const anchor = anchors.get(node.parentId);
       if (anchor) node.dimensionHint = { field: '来源', value: anchor.label };
     }
-    return { nodes, edges, total: nodes.length, rootId: page.id };
-  }, [result.pages,paths,page,expanded,extra,query.data?.pages,subjectTitles,rootKey,explored]);
+    return { view: { nodes, edges, total: nodes.length, rootId: page.id }, groupAddresses };
+  }, [result.pages,paths,page,expanded,extra,query.data?.pages,subjectTitles,rootKey,explored,domain]);
 
   function toggleGroup(node: ViewNode) {
     if (node.kind === 'group') setExpanded(current => {
@@ -236,6 +241,7 @@ function Related({ domain, page, config }: { domain: string; page: Body; config?
   const more = members && members.nodes.length < (members.total ?? 0) && (JSON.parse(memberKey)[0] !== page.id || graph.records.size < capacity) ?
     { label: '继续显示成员 '+members.nodes.length+' / '+members.total, load:()=>setLimits(prev=>({...prev,[memberKey]:(prev[memberKey] ?? 1)+1})) } : undefined;
   const selectedNode = selected ? inlineView.nodes.find(n => n.id === selected) : undefined;
+  const groupAddress = selectedNode && groupAddresses.get(selectedNode.id);
   // Draw once the first batch of neighbours is in: drawing the root alone and then adding the rest
   // runs a second layout pass that made the graph jump after the body had already settled.
   const loaded = query.error !== null || (query.data !== undefined && !dims.isPending && (result.pages[0] || result.error));
@@ -250,6 +256,7 @@ function Related({ domain, page, config }: { domain: string; page: Body; config?
     selectedId={selected} onSelect={pick} onOpen={n => navigate(address(domain, n.id))} onToggle={toggleGroup} onClear={() => select(null)} />;
   const controls = <div className="graph-controls">
     {selectedNode?.kind === 'group' && <button onClick={() => toggleGroup(selectedNode)}>{selectedNode.expanded ? '收起分类' : '展开分类'}</button>}
+    {groupAddress && <button type="button" onClick={() => navigate(groupAddress)}>打开聚合页</button>}
     {selectedNode?.kind === 'entity' && selectedNode.id !== page.id && <Link domain={domain} to={address(domain, selectedNode.id)}>打开「{formatNodeLabel(selectedNode, false)}」</Link>}
     {grouped && more && <button onClick={more.load}>{more.label}</button>}<button onClick={reset}>重置图谱</button>
   </div>;
@@ -265,7 +272,7 @@ function Related({ domain, page, config }: { domain: string; page: Body; config?
     {controls}
     <dialog ref={modal} aria-label="关联图谱" className="knowledge-graph-dialog" onClose={() => enlarge(false)}>
       {enlarged && <LocalGraphExplorer colors={colors} domain={domain} page={page} graph={graph} config={config} groupedView={view}
-        key={generation} reset={reset} prefs={prefs} moreGroups={more}
+        key={generation} reset={reset} prefs={prefs} moreGroups={more} groupAddress={groupAddress}
         groupingPending={groupingPending} groupingError={result.error}
         selection={selected} select={select} grouped={grouped} setGrouped={setGrouped} setExtra={setExtra} toggleGroup={toggleGroup} close={() => modal.current?.close()} />}
     </dialog>
@@ -335,7 +342,7 @@ function PageToc({ entries, container }: { entries: TocEntry[]; container: React
 function Reader({ domain, domainName, header, onOpenSearch, globalOpen, onCloseGlobal, config }: { domain: string; domainName: string; header: ReactNode; globalOpen: boolean; onCloseGlobal: () => void; onOpenSearch: (query?: string) => void; config?: GraphSettings }) {
   const location = useLocation();
   // 维度值页：?dimension=字段&value=值&scope=目录，主栏渲染维度视图，左侧目录树保留
-  const dimensionView = !!(location.dimension && location.value);
+  const dimensionView = !!(location.dimension && location.value) || !!(location.subtree && location.scope && !location.dimension);
   const folder = !dimensionView && !location.page;
   const dimensionScope = (location.scope || '').replace(/^\/+|\/+$/g, '');
   const id = dimensionView
@@ -371,7 +378,8 @@ function Reader({ domain, domainName, header, onOpenSearch, globalOpen, onCloseG
     <main ref={main} aria-busy={loading}>
       {!dimensionView && <PageToc key={id} entries={prepared.entries} container={main} />}
       {dimensionView ? (
-        <DimensionValue domain={domain} field={location.dimension!} value={location.value!} scope={dimensionScope} path={location.path} matchFirstAny={location.matchFirstAny} />
+        <DimensionValue domain={domain} field={location.dimension ?? ''} value={location.value ?? ''} scope={dimensionScope} path={location.path}
+          matchFirstAny={location.matchFirstAny} sourceNode={location.sourceNode} subtree={location.subtree} />
       ) : body.error ? <p role="alert">{body.error.message}</p> : !page ? <p>正在读取知识页…</p> : <>
         <h1 className="page-title">{folder && id === '/' ? domainName : wikiLabel(page.title)}</h1>
         <NoteProperties frontmatter={page.frontmatter} displayFields={page.display_fields ?? undefined} domain={domain} link={link} attachmentPrefix={attachmentPrefix} onSearchTag={tag => onOpenSearch('#' + tag)} />

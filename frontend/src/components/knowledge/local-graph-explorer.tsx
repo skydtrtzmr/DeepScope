@@ -17,10 +17,11 @@ import { address, navigate, neighborsQuery, pageQuery, Link, type NeighborNode }
 
 export const LOCAL_GRAPH_NODE_LABEL_FONT_SIZE = 14;
 
-export function LocalGraphExplorer({ domain, page, graph, config, groupedView, grouped, setGrouped, selection, select, setExtra, toggleGroup, moreGroups, reset, prefs, close, colors, groupingPending, groupingError }: {
+export function LocalGraphExplorer({ domain, page, graph, config, groupedView, grouped, setGrouped, selection, select, setExtra, toggleGroup, moreGroups, groupAddress, reset, prefs, close, colors, groupingPending, groupingError }: {
   colors: Map<string, string>; domain: string; page: NeighborNode; graph: ReturnType<typeof entityGraph>; config?: GraphSettings; groupedView: Projection;
   reset: () => void; prefs?: {depth:number;neighbors:number;layers:number;breadth:number;batch:number;tracking:boolean};
   moreGroups?: { label: string; load: () => void };
+  groupAddress?: string;
   groupingPending: boolean; groupingError?: string;
   grouped: boolean; setGrouped: (value: boolean) => void; selection: string | null; select: (id: string | null) => void;
   setExtra: React.Dispatch<React.SetStateAction<Batch[]>>; toggleGroup: (node: ViewNode) => void; close: () => void;
@@ -99,6 +100,7 @@ export function LocalGraphExplorer({ domain, page, graph, config, groupedView, g
   const actions = <div className="local-graph-actions">
     {selected?.kind === 'group' ? <>
       <button onClick={() => toggleGroup(selected)}>{selected.expanded ? '收起分类' : '展开分类'}</button>
+      {groupAddress && <button type="button" onClick={() => { close(); navigate(groupAddress); }}>打开聚合页</button>}
       {selected.expanded && moreGroups && <button onClick={moreGroups.load}>{moreGroups.label}</button>}
     </> : <>
       {grouped && target?.id === page.id && moreGroups && <button onClick={moreGroups.load}>{moreGroups.label}</button>}
