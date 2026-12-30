@@ -333,8 +333,8 @@ def _match_value(raw, value):
 def _apply_sort(all_pages, sort):
     """按生效排序字段重排（值缺失的页排在末尾，不参与升降序翻转）。"""
     field, order = sort.get("field") or "title", sort.get("order") or "asc"
-    if not field or field == "title":
-        return all_pages
+    if field == "title":
+        return sorted(all_pages, key=lambda row: natural_key(row["title"]), reverse=True) if order == "desc" else all_pages
     decorated = []
     for row in all_pages:
         try:
