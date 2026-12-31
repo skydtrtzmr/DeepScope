@@ -12,8 +12,9 @@ function highlightStates(view: Projection, selectedId: string | null) {
   const selection = selectedId && view.nodes.some(n => n.id === selectedId) ? selectedId : null;
   const isGroup = view.nodes.find(n => n.id === selection)?.kind === 'group';
   const edges = view.edges.filter(e => isGroup ? e.kind === 'membership' && e.source === selection : e.kind === 'relation');
+  if (!isGroup && view.routedRelations) edges.push(...view.routedRelations);
   const range = selection ? getRelatedNodes({ nodes: view.nodes, edges }, selection, Infinity, 1) : null;
-  return selectionStates(view, selection, null, range?.visibleData ?? null, range?.treeEdgeIds, []);
+  return selectionStates(view, selection, null, range?.visibleData ?? null, range?.treeEdgeIds, [], view.routedRelations);
 }
 
 // This G6 build fits "always" by default, which enlarges a sparse graph until it fills the canvas.

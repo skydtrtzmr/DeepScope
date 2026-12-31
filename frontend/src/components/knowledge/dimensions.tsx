@@ -199,7 +199,7 @@ function ScopeGraph({ data, domain, contextId, path, matchFirstAny, title, expan
   function nodeAddress(node: ViewNode) {
     const branch = branches.get(node.id);
     if (branch && !branch.path.length) return address(domain, branch.folder, true);
-    return branch ? classificationAddress(domain, branch.folder, branch.path, matchFirstAny, sourceNode) : address(domain, node.id);
+    return branch ? classificationAddress(domain, branch.folder, branch.path, matchFirstAny, sourceNode, !branch.path.length) : address(domain, node.id);
   }
   const graphData = useMemo(() => ({ nodes: view.nodes.map(node => ({ ...node,
     category: node.entity?.typeLabel, style: { fill: entityColor(node.entity, colors) },
@@ -347,7 +347,7 @@ export function DimensionValue({ domain, field, value, scope, path, matchFirstAn
   const matchFirst = matchFirstAny || (!!field && !path.length);
   const clearSourceAddress = field
     ? dimensionAddress(domain, field, value, scope, path, matchFirstAny, '', subtree)
-    : classificationAddress(domain, folderId, []);
+    : classificationAddress(domain, folderId, [], false, '', subtree);
   const query = useQuery(dimensionValueQuery(domain, field, value, scope, path, matchFirstAny, orders, sourceNode, subtree));
   const data = query.data;
   const graphKey = JSON.stringify([domain, scope, field, value, path, matchFirstAny, orders, sourceNode, subtree]);

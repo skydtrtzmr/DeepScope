@@ -93,6 +93,7 @@ export function dimensionAddress(domain: string, field: string, value: string, s
 export function classificationAddress(domain: string, folder: string, path: DimensionPath, matchFirstAny = false, sourceNode = '', subtree = false) {
   if (!path.length) {
     const params = new URLSearchParams({ knowledge: domain, subject: folder });
+    if (!subtree) params.set('subtree', 'false');
     if (sourceNode) params.set('source_node', sourceNode);
     return '?' + params;
   }
@@ -146,7 +147,7 @@ function readLocation(): Location {
     path: readDimensionPath(params.get('path')),
     matchFirstAny: params.get('match_first_any') === 'true',
     sourceNode: params.get('source_node') ?? '',
-    subtree: params.has('subject') || params.get('subtree') === 'true',
+    subtree: params.has('subtree') ? params.get('subtree') === 'true' : params.has('subject'),
     key: entry.id,
     canGoBack: entry.index > 0,
     canGoForward: entry.index < lastIndex,

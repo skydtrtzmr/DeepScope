@@ -30,7 +30,7 @@ export function KnowledgeGraphDetail({ node, domain, page, color, directNeighbor
       {group ? <span className="local-graph-dot local-graph-group-marker" aria-hidden="true" />
         : <span className="local-graph-dot" style={{ backgroundColor: color ?? getNodeColor(node.entity?.type) }} aria-hidden="true" />}
       <span>{nodeName(node)}</span>
-      {group && <small>{node.count} 个实体</small>}
+      {group && <small>{node.countScope === 'loaded' ? '已探索 ' : '共 '}{node.count} 个实体</small>}
     </h3>
     {actions}
     {!group && <>

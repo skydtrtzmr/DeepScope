@@ -21,8 +21,12 @@ export interface ViewNode {
   labelInfo?: NodeLabelInfo;
   dimensionHint?: { field: string; value: string };
   entity?: Entity; count?: number; shown?: number; expanded?: boolean;
+  countScope?: 'total' | 'loaded';
   parentId?: string; depth: number; memberIds?: string[];
 }
 export interface ViewEdge { id: string; source: string; target: string; kind: 'membership' | 'relation'; label?: string; style?: EdgeStyle }
-export interface Projection { nodes: ViewNode[]; edges: ViewEdge[]; total: number; rootId: string }
+export interface Projection {
+  nodes: ViewNode[]; edges: ViewEdge[]; total: number; rootId: string;
+  routedRelations?: (ViewEdge & { path: ViewEdge[] })[];
+}
 

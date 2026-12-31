@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { projectGraphData, selectionStates } from '../src/lib/graph-presentation.ts';
+import { projectGraphData, routeGroupRelations, selectionStates } from '../src/lib/graph-presentation.ts';
 import { groupRelatedEntities } from '../src/lib/related-nodes.ts';
 import { formatCanvasDimension, formatCanvasNodeLabel, formatNodeLabel, nodeValueLabel } from '../src/lib/graph-label.ts';
 
@@ -74,4 +74,20 @@ test('关联实体按类型归组，组内保留现有顺序', () => {
   assert.deepEqual(new Map(groups).get(b.category), [b, anotherDevice]);
   assert.deepEqual(new Map(groups).get('其他'), [unclassified]);
   assert.deepEqual(groupRelatedEntities(nodes, node => node.category, false), [...groups].reverse());
+});
+
+test('多层聚合只绘制成员路径，保留跨来源直连和双向关系高亮', () => {
+  const nodes = [a, b, c, {id:'folder', kind:'group'}, {id:'status', kind:'group'}];
+  const memberships = [['a','folder'], ['folder','status'], ['status','b']].map(([source, target]) =>
+    ({ id: source + target, source, target, kind: 'membership' }));
+  const relations = [...data.edges, {id:'ba', source:'a', target:'b'}].map(edge => ({...edge, kind:'relation'}));
+  const {edges, routedRelations} = routeGroupRelations(nodes, [...memberships, ...relations]);
+  assert.deepEqual(edges, [...memberships, relations[1]]);
+  assert.deepEqual(routedRelations.map(edge => edge.id), ['ab','ba']);
+  const states = selectionStates({nodes,edges}, 'b', null, data, new Set(['ab']), [], routedRelations);
+  assert.deepEqual(states.b, ['selected']);
+  for (const id of ['folder', 'status', ...memberships.map(edge => edge.id)]) {
+    assert.deepEqual(states[id], ['related']);
+  }
+  assert.deepEqual(routeGroupRelations(nodes, relations).edges, relations);
 });

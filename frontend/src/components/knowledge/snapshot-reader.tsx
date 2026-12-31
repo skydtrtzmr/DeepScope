@@ -8,7 +8,7 @@ import { keepPreviousData, useInfiniteQuery, useQueries, useQuery, type UseQuery
 import { ExplorerCanvas, GraphDarkMode } from '../graph/explorer-canvas';
 import type { Projection, ViewNode } from '@/types/graph-view';
 import {
-  address, base, classificationAddress, domainBase, subjectKey, fresh, Link, navigate, neighborsQuery, pageQuery,
+  address, base, classificationAddress, domainBase, fresh, Link, navigate, neighborsQuery, pageQuery,
   read, restoreScroll, stepHistory, useKnowledgeLinks, useLocation, type Body, type DimensionPath, type NeighborNode, type NeighborPage,
 } from './util';
 import { AggregationPanel, AggregationPreferences, useAggregation, useAggregationOrders, useSubjectCatalog, useRelatedExpansionThreshold } from './aggregation-preferences';
@@ -23,6 +23,7 @@ import { SearchButton, SearchOverlay } from './search';
 import { Article, stripTitle, buildToc, type TocEntry } from './knowledge-article';
 import { NoteProperties } from './note-properties';
 import { formatNodeLabel } from '@/lib/graph-label';
+import { routeGroupRelations } from '@/lib/graph-presentation';
 import './snapshot-reader.css';
 
 // Local graph, top of the right sidebar (Quartz graph widget).
@@ -69,11 +70,17 @@ function Related({ domain, page, config }: { domain: string; page: Body; config?
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [useGroups, setGrouped] = useState(true);
   const [extra, setExtra] = useState<Batch[]>([]);
+  const [pendingBatch, setPendingBatch] = useState<Batch | null>(null);
+  const [batchError, setBatchError] = useState('');
   const [generation, resetGeneration] = useState(0);
   const [limits, setLimits] = useState<Record<string,number>>({});
+  const [groupLimits, setGroupLimits] = useState<Record<string, number>>({});
   const prefs = useGraphPreferences().data;
   const batch = prefs?.batch ?? 5;
   function reset() {
+    setPendingBatch(null);
+    setBatchError('');
+    setGroupLimits({});
     select(null); setExpanded(new Set()); setExtra([]); setLimits({}); setGrouped(true); resetGeneration(n=>n+1);
   }
   const modal = useRef<HTMLDialogElement>(null);
@@ -86,7 +93,7 @@ function Related({ domain, page, config }: { domain: string; page: Body; config?
   const orderKey = JSON.stringify(order);
   const related = useMemo(() => query.data?.pages.flatMap(p => p.nodes) ?? [], [query.data]);
   const relations = useMemo(() => query.data?.pages.flatMap(p => p.edges) ?? [], [query.data]);
-  useEffect(()=>{ setExpanded(new Set()); setLimits({}); },[orderKey,groupOrderKey]);
+  useEffect(()=>{ setExpanded(new Set()); setLimits({}); setGroupLimits({}); },[orderKey,groupOrderKey]);
   // Namespace every path by its real anchor. Two people can each have a 问答 group.
   const rootKey = JSON.stringify([page.id]);
   const explored = useMemo(() => {
@@ -105,16 +112,54 @@ function Related({ domain, page, config }: { domain: string; page: Body; config?
     const [anchor, ...path]: [string, ...(string | null)[]] = JSON.parse(key);
     return Array.from({length:limits[key] ?? 1}, (_,i) => ({key,anchor,path,offset:i*batch}));
   }), [paths,limits,batch]);
-  const response = useQueries({queries:requests.map(({key,anchor,path,offset})=>({
-    queryKey:['local-groups',domain,page.id,groupOrderKey,key,offset,batch,dims.data?.min_group_size,explored.get(anchor)],
-    enabled: !dims.isPending,
-    queryFn: async ({signal}: {signal:AbortSignal}) => {
-      const res=await fetch(base+'/'+encodeURIComponent(domain)+'/neighbor-groups',{method:'POST',signal,headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({id:anchor,fields:order,orders,path,hierarchy:'compact',member_ids:explored.get(anchor),limit:batch,offset,minimum:dims.data?.min_group_size ?? 1})});
-      if (!res.ok) throw new Error('分类成员查询失败');
-      return await res.json() as GroupPage;
-    },staleTime:60000
-  })),combine:groupResults});
+  function groupQuery({ key, anchor, path, offset }: typeof requests[number], memberIds?: string[]) {
+    return {
+      queryKey: ['local-groups', domain, page.id, groupOrderKey, key, offset, batch, dims.data?.min_group_size, memberIds],
+      enabled: !dims.isPending,
+      staleTime: 60000,
+      queryFn: async ({ signal }: { signal: AbortSignal }) => {
+        const res = await fetch(base + '/' + encodeURIComponent(domain) + '/neighbor-groups', {
+          method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id: anchor, fields: order, orders, path, hierarchy: 'folder', member_ids: memberIds,
+            limit: batch, offset, minimum: dims.data?.min_group_size ?? 1,
+          }),
+        });
+        if (!res.ok) throw new Error('分类成员查询失败');
+        return await res.json() as GroupPage;
+      },
+    };
+  }
+  const response = useQueries({
+    queries: requests.map(request => groupQuery(request, explored.get(request.anchor))),
+    combine: groupResults,
+  });
+
+  // Keep the current graph subscribed until every expanded page for the new batch is cached.
+  function addBatch(part: Batch) {
+    setBatchError('');
+    if (useGroups && !response.error && part.parent !== page.id && part.nodes.length) {
+      setPendingBatch(part);
+    } else {
+      setExtra(previous => [...previous, part]);
+    }
+  }
+  function pendingQueries() {
+    if (!pendingBatch) return [];
+    const anchor = pendingBatch.parent;
+    const memberIds = [...(explored.get(anchor) ?? []), ...pendingBatch.nodes.map(node => node.id)];
+    const pages = requests.filter(request => request.anchor === anchor);
+    if (!pages.length) pages.push({ key: JSON.stringify([anchor]), anchor, path: [], offset: 0 });
+    return pages.map(request => groupQuery(request, memberIds));
+  }
+  const next = useQueries({ queries: pendingQueries(), combine: groupResults });
+  useEffect(() => {
+    if (!pendingBatch) return;
+    if (next.error) setBatchError(next.error);
+    else if (next.pages.some(part => !part)) return;
+    else setExtra(previous => [...previous, pendingBatch]);
+    setPendingBatch(null);
+  }, [pendingBatch, next]);
   const result = useMemo(()=>{
     const merged = new Map<string,GroupPage>();
     requests.forEach(({key},i)=>{
@@ -155,11 +200,15 @@ function Related({ domain, page, config }: { domain: string; page: Body; config?
       if (!slice) return;
       for (const n of slice.nodes) { addEntity(n,depth,parent); if(parent!==anchor) membership(parent,n.id); }
       for (const e of slice.edges) allEdges.set(edgeKey(e),e);
-      for (const g of slice.groups) {
+      // Cap subcategories independently of entity pagination. Top-level folders stay visible.
+      const groups = parent === anchor ? slice.groups : [...slice.groups]
+        .sort((a, b) => b.count - a.count)
+        .slice(0, groupLimits[key] ?? batch);
+      for (const g of groups) {
         const id=JSON.stringify(g.path ? [anchor,...g.path] : [...JSON.parse(key),g.value]);
         const subjectGroup = g.kind === 'subject-group' || (!g.kind && depth === 1);
         if (subjectGroup || g.classification_path?.length) {
-          groupAddresses.set(id, classificationAddress(domain, g.path?.[0] ?? g.value, g.classification_path ?? [], false, anchor, true));
+          groupAddresses.set(id, classificationAddress(domain, g.path?.[0] ?? g.value, g.classification_path ?? [], false, anchor, false));
         }
         const labelInfo = subjectGroup
           ? { role: 'subject-group' as const, subject: g.subject ?? g.label, value: g.subject ?? g.label }
@@ -171,11 +220,11 @@ function Related({ domain, page, config }: { domain: string; page: Body; config?
     }
     addEntity(page,0);
     branch(rootKey,page.id,page.id,1);
-    const rootSubjects = new Set(result.pages[0]?.groups.map(g => g.value));
+    const groupedFolders = new Set(result.pages[0]?.groups.map(g => g.value));
     for (const part of extra) {
       if (part.parent === page.id) {
         // The root query already counts every direct peer, including unloaded ones.
-        for (const n of part.nodes) if (!rootSubjects.has(subjectKey(n))) addEntity(n,1,page.id);
+        for (const n of part.nodes) if (!groupedFolders.has(n.folder_id ?? '/')) addEntity(n,1,page.id);
       }
       for (const e of part.edges) allEdges.set(edgeKey(e),e);
     }
@@ -203,11 +252,13 @@ function Related({ domain, page, config }: { domain: string; page: Body; config?
       const anchor = anchors.get(node.parentId);
       if (anchor) node.dimensionHint = { field: '来源', value: anchor.label };
     }
-    return { view: { nodes, edges, total: nodes.length, rootId: page.id }, groupAddresses };
-  }, [result.pages,paths,page,expanded,extra,query.data?.pages,subjectTitles,rootKey,explored,domain]);
+    return { view: { nodes, ...routeGroupRelations(nodes, edges), total: nodes.length, rootId: page.id }, groupAddresses };
+  }, [result.pages,paths,page,expanded,extra,query.data?.pages,subjectTitles,rootKey,explored,domain,groupLimits,batch]);
 
   function toggleGroup(node: ViewNode) {
-    if (node.kind === 'group') setExpanded(current => {
+    if (node.kind !== 'group') return;
+    select(node.id);
+    setExpanded(current => {
       const next = new Set(current);
       if (next.has(node.id)) {
         const prefix = JSON.parse(node.id) as (string | null)[];
@@ -238,8 +289,13 @@ function Related({ domain, page, config }: { domain: string; page: Body; config?
   }, [groupingPending, inlineView, selected, page.id]);
   const memberKey = selected && expanded.has(selected) ? selected : selected && explored.has(selected) ? JSON.stringify([selected]) : rootKey;
   const members = result.pages[paths.indexOf(memberKey)];
-  const more = members && members.nodes.length < (members.total ?? 0) && (JSON.parse(memberKey)[0] !== page.id || graph.records.size < capacity) ?
+  const groupLimit = groupLimits[memberKey] ?? batch;
+  const moreMembers = members && members.nodes.length < (members.total ?? 0) && (JSON.parse(memberKey)[0] !== page.id || graph.records.size < capacity) ?
     { label: '继续显示成员 '+members.nodes.length+' / '+members.total, load:()=>setLimits(prev=>({...prev,[memberKey]:(prev[memberKey] ?? 1)+1})) } : undefined;
+  const more = expanded.has(memberKey) && members && members.groups.length > groupLimit ? {
+    label: `更多子分类（已显示 ${groupLimit} / ${members.groups.length}）`,
+    load: () => setGroupLimits(previous => ({ ...previous, [memberKey]: groupLimit + batch })),
+  } : moreMembers;
   const selectedNode = selected ? inlineView.nodes.find(n => n.id === selected) : undefined;
   const groupAddress = selectedNode && groupAddresses.get(selectedNode.id);
   // Draw once the first batch of neighbours is in: drawing the root alone and then adding the rest
@@ -273,8 +329,8 @@ function Related({ domain, page, config }: { domain: string; page: Body; config?
     <dialog ref={modal} aria-label="关联图谱" className="knowledge-graph-dialog" onClose={() => enlarge(false)}>
       {enlarged && <LocalGraphExplorer colors={colors} domain={domain} page={page} graph={graph} config={config} groupedView={view}
         key={generation} reset={reset} prefs={prefs} moreGroups={more} groupAddress={groupAddress}
-        groupingPending={groupingPending} groupingError={result.error}
-        selection={selected} select={select} grouped={grouped} setGrouped={setGrouped} setExtra={setExtra} toggleGroup={toggleGroup} close={() => modal.current?.close()} />}
+        groupingPending={groupingPending} groupingError={result.error} loadingBatch={!!pendingBatch} batchError={batchError}
+        selection={selected} select={select} grouped={grouped} setGrouped={setGrouped} addBatch={addBatch} toggleGroup={toggleGroup} close={() => modal.current?.close()} />}
     </dialog>
     {count > 0 && <section className="backlinks">
       <h3>关联页面（{count}）</h3>
@@ -342,7 +398,7 @@ function PageToc({ entries, container }: { entries: TocEntry[]; container: React
 function Reader({ domain, domainName, header, onOpenSearch, globalOpen, onCloseGlobal, config }: { domain: string; domainName: string; header: ReactNode; globalOpen: boolean; onCloseGlobal: () => void; onOpenSearch: (query?: string) => void; config?: GraphSettings }) {
   const location = useLocation();
   // 维度值页：?dimension=字段&value=值&scope=目录，主栏渲染维度视图，左侧目录树保留
-  const dimensionView = !!(location.dimension && location.value) || !!(location.subtree && location.scope && !location.dimension);
+  const dimensionView = !!(location.dimension && location.value) || !!(location.scope && !location.dimension);
   const folder = !dimensionView && !location.page;
   const dimensionScope = (location.scope || '').replace(/^\/+|\/+$/g, '');
   const id = dimensionView
@@ -391,7 +447,7 @@ function Reader({ domain, domainName, header, onOpenSearch, globalOpen, onCloseG
     </main>
     {hasRight && (
       <RelatedSidebar>
-        {!folder && isEntity && page && <Related key={page.id} domain={domain} page={page} config={config} />}
+        {!folder && isEntity && page && <Related key={JSON.stringify([domain, page.id])} domain={domain} page={page} config={config} />}
       </RelatedSidebar>
     )}
   </div></>;

@@ -17,14 +17,15 @@ import { address, navigate, neighborsQuery, pageQuery, Link, type NeighborNode }
 
 export const LOCAL_GRAPH_NODE_LABEL_FONT_SIZE = 14;
 
-export function LocalGraphExplorer({ domain, page, graph, config, groupedView, grouped, setGrouped, selection, select, setExtra, toggleGroup, moreGroups, groupAddress, reset, prefs, close, colors, groupingPending, groupingError }: {
+export function LocalGraphExplorer({ domain, page, graph, config, groupedView, grouped, setGrouped, selection, select, addBatch, loadingBatch, batchError, toggleGroup, moreGroups, groupAddress, reset, prefs, close, colors, groupingPending, groupingError }: {
   colors: Map<string, string>; domain: string; page: NeighborNode; graph: ReturnType<typeof entityGraph>; config?: GraphSettings; groupedView: Projection;
   reset: () => void; prefs?: {depth:number;neighbors:number;layers:number;breadth:number;batch:number;tracking:boolean};
   moreGroups?: { label: string; load: () => void };
   groupAddress?: string;
   groupingPending: boolean; groupingError?: string;
   grouped: boolean; setGrouped: (value: boolean) => void; selection: string | null; select: (id: string | null) => void;
-  setExtra: React.Dispatch<React.SetStateAction<Batch[]>>; toggleGroup: (node: ViewNode) => void; close: () => void;
+  addBatch: (part: Batch) => void; loadingBatch: boolean; batchError: string;
+  toggleGroup: (node: ViewNode) => void; close: () => void;
 }) {
   const [filter, setFilter] = useState<string[]>([]);
   const [hover, setHover] = useState<string | null>(null);
@@ -76,9 +77,9 @@ export function LocalGraphExplorer({ domain, page, graph, config, groupedView, g
   const { subjects: colorsByName, legend } = useMemo(() => graphColorKeys(view.nodes, colors), [view, colors]);
   const categories = useMemo(() => [...colorsByName.keys()].sort((a,b) => a.localeCompare(b,'zh')), [colorsByName]);
   const elementStates = useMemo(() => selectionStates(data, selected?.id ?? null, hover,
-    range?.visibleData ?? null, range?.treeEdgeIds, filter), [data, selected, hover, range, filter]);
+    range?.visibleData ?? null, range?.treeEdgeIds, filter, view.routedRelations), [data, selected, hover, range, filter, view.routedRelations]);
   async function explore() {
-    if (!target || busy.current || graph.records.size >= capacity) return;
+    if (!target || busy.current || loadingBatch || graph.records.size >= capacity) return;
     busy.current = true;
     setExpanding(true);
     try {
@@ -88,7 +89,7 @@ export function LocalGraphExplorer({ domain, page, graph, config, groupedView, g
       const nodes = pages.flatMap(p => p.nodes).filter(n => !knownPeers.has(n.id)).slice(0, Math.min(batchSize, capacity - graph.records.size));
       const ids = new Set(nodes.map(n => n.id));
       const edges = pages.flatMap(p => p.edges).filter(e => ids.has(e.source) || ids.has(e.target));
-      if (nodes.length) setExtra(prev => [...prev, { parent: target.id, nodes: nodes.filter(n => !graph.records.has(n.id)), edges }]);
+      if (nodes.length) addBatch({ parent: target.id, nodes: nodes.filter(n => !graph.records.has(n.id)), edges });
     } catch (error) {
       if (active.current) setExpandMessage((error as Error).message);
     } finally {
@@ -97,19 +98,22 @@ export function LocalGraphExplorer({ domain, page, graph, config, groupedView, g
     }
   }
   const directCount = neighbors.data?.pages[0]?.total ?? '…';
+  const groupedRoot = grouped && target?.id === page.id;
   const actions = <div className="local-graph-actions">
     {selected?.kind === 'group' ? <>
       <button onClick={() => toggleGroup(selected)}>{selected.expanded ? '收起分类' : '展开分类'}</button>
       {groupAddress && <button type="button" onClick={() => { close(); navigate(groupAddress); }}>打开聚合页</button>}
       {selected.expanded && moreGroups && <button onClick={moreGroups.load}>{moreGroups.label}</button>}
+    </> : groupedRoot ? <>
+      {!selected && <small>中心节点共关联 {directCount} 个实体</small>}
+      {moreGroups && <button onClick={moreGroups.load}>{moreGroups.label}</button>}
     </> : <>
-      {grouped && target?.id === page.id && moreGroups && <button onClick={moreGroups.load}>{moreGroups.label}</button>}
-      <button disabled={!targetRecord || expanding || neighbors.isFetching || !(pending || neighbors.hasNextPage) || graph.records.size >= capacity}
-        onClick={() => void explore()}>{expanding ? '正在加载…' : '探索更多'}</button>
+      <button disabled={!targetRecord || expanding || loadingBatch || neighbors.isFetching || !(pending || neighbors.hasNextPage) || graph.records.size >= capacity}
+        onClick={() => void explore()}>{expanding || loadingBatch ? '正在加载…' : '探索更多'}</button>
       {record && record.id !== page.id && <Link domain={domain} to={address(domain, record.id)}>打开详情</Link>}
-      {targetRecord && <small>已载入 {new Set(graph.view.edges.flatMap(e => e.source === targetRecord.id ? [e.target] : e.target === targetRecord.id ? [e.source] : [])).size} / {directCount}</small>}
+      {targetRecord && <small>已载入直连实体 {new Set(graph.view.edges.flatMap(e => e.source === targetRecord.id ? [e.target] : e.target === targetRecord.id ? [e.source] : [])).size} / {directCount}</small>}
     </>}
-    {expandMessage && <small role="status">{expandMessage}</small>}
+    {(expandMessage || batchError) && <small role="status">{expandMessage || batchError}</small>}
   </div>;
   return <>
     <div className="local-graph-heading">

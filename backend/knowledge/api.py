@@ -708,10 +708,9 @@ def dimension_value(domain: str, field: str = Query(...), value: str = Query(...
         folder_id = "/" + scope_key.strip("/")
         matched = [page for page in pages if (subtree or page["folder_id"] == folder_id) and
                    matches_classification(page["frontmatter"], filters, match_first_any)]
-    elif subtree and scope_key and not field and not value:
-        # A subject group covers its whole folder tree before any dimension is selected.
+    elif scope_key and not field and not value:
         filters = []
-        matched = pages
+        matched = pages if subtree else [page for page in pages if page["folder_id"] == "/" + scope_key]
     else:
         filters = [[field, value]]
         matched = [page for page in pages if _match_value(page["frontmatter"].get(field), value)]
@@ -886,7 +885,7 @@ class NeighborGroupQuery(BaseModel):
     limit: int = Field(5, ge=1, le=100)
     minimum: int = Field(1, ge=1)
     offset: int = Field(0, ge=0)
-    hierarchy: Literal["compact", "full"] = "compact"
+    hierarchy: Literal["compact", "full", "folder"] = "compact"
     member_ids: list[str] | None = None
 
 
@@ -902,7 +901,8 @@ def neighbor_groups(domain: str, request: NeighborGroupQuery):
             rows = [row for row in rows if row["id"] in included]
         buckets, loose, matching = {}, [], []
         branch = list(request.path)
-        compact = request.hierarchy == "compact"
+        compact = request.hierarchy != "full"
+        by_folder = request.hierarchy == "folder"
         fields = []
         minimum = request.minimum
         if request.path:
@@ -913,9 +913,11 @@ def neighbor_groups(domain: str, request: NeighborGroupQuery):
             allowed = settings["aggregation"]
             fields = [f for f in request.orders.get(_normalize_scope(scope), allowed) if f in allowed]
             minimum = settings["min_group_size"] or 1
-        titles = dict(db.execute("SELECT id,title FROM folders WHERE parent_id='/'"))
+        titles = dict(db.execute("SELECT id,title FROM folders" if by_folder else
+                                 "SELECT id,title FROM folders WHERE parent_id='/'"))
         for row in rows:
-            subject = "/" + (row["folder_id"] or "").strip("/").split("/", 1)[0]
+            folder = row["folder_id"] or "/"
+            subject = folder if by_folder else "/" + folder.strip("/").split("/", 1)[0]
             if subject == "/":
                 if not request.path:
                     loose.append(row)

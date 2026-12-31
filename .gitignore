@@ -21,3 +21,4 @@ __pycache__/
 /.release-history/
 /graph-demo/.venv/
 /.venv
+/.venv-knowledge
