@@ -341,3 +341,16 @@ def test_dimension_page_keeps_source_context_in_graph_and_members(knowledge_clie
     assert cleared["count"] == 3
     assert {node["id"] for node in cleared["subgraph"]["nodes"]} == {"outgoing", "incoming", "unrelated"}
     assert client.get(base + "/dimension-value", params={**params, "source_node": "missing"}).json()["count"] == 0
+
+    # Folder mode keeps direct members separate from descendants, even for the same status.
+    request = {"id": "origin", "fields": [], "hierarchy": "folder"}
+    peers = client.post(base + "/neighbor-groups", json=request).json()
+    assert [(g["path"], g["count"]) for g in peers["groups"]] == [(["/Tasks"], 2)]
+    assert {n["id"] for n in peers["nodes"]} == {"incoming", "outside"}
+    direct = client.post(base + "/neighbor-groups", json={**request, "path": ["/Tasks"]}).json()
+    assert {n["id"] for n in direct["nodes"]} == {"outgoing", "closed"}
+    detail = client.get(base + "/dimension-value", params={
+        "scope": "Tasks", "field": "", "value": "", "subtree": False, "source_node": "origin",
+    }).json()
+    assert detail["count"] == 2
+    assert [item["folder"] for item in detail["groups"]] == ["/Tasks"]

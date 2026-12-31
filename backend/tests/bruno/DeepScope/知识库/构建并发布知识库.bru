@@ -1,0 +1,30 @@
+meta {
+  name: 构建并发布知识库
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{knowledgeUrl}}/api/domain/{{domain}}/build
+  body: json
+  auth: none
+}
+
+body:json {
+  {}
+}
+
+script:post-response {
+  const task = res.getBody();
+  if (res.getStatus() === 202 && typeof task.id === "string") {
+    bru.setVar("jobId", task.id);
+  }
+}
+
+assert {
+  res.status: eq 202
+}
+
+docs {
+  202 表示已入队。成功的构建会自动发布，返回的任务编号供查询本次构建和取消构建使用。
+}

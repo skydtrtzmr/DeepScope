@@ -1,0 +1,27 @@
+meta {
+  name: 保存子目录聚合配置
+  type: http
+  seq: 4
+}
+
+put {
+  url: {{knowledgeUrl}}/api/domain/{{domain}}/subject/{{subject}}
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "aggregation_fields": [
+      "{{aggregationField}}"
+    ]
+  }
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  此请求会替换该目录的聚合字段列表。默认示例使用 HBSY/KH 的“公司”字段。
+}

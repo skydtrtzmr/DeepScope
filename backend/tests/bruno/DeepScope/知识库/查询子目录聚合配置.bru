@@ -1,0 +1,15 @@
+meta {
+  name: 查询子目录聚合配置
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{knowledgeUrl}}/api/domain/{{domain}}/subject/{{subject}}
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 200
+}

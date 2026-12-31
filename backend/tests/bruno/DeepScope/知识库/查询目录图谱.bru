@@ -1,0 +1,23 @@
+meta {
+  name: 查询目录图谱
+  type: http
+  seq: 10
+}
+
+get {
+  url: {{knowledgeUrl}}/api/knowledge/domains/{{domain}}/folder-graph?folder={{folder}}
+  body: none
+  auth: none
+}
+
+params:query {
+  folder: {{folder}}
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  返回指定目录及其后代的图谱和实体总数。按各实际目录生效的聚合字段计算分组。
+}

@@ -1,0 +1,19 @@
+meta {
+  name: 查询最近构建
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{knowledgeUrl}}/api/domain/{{domain}}/status
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  重复发送，直到 status 为 succeeded、failed 或 cancelled。failed 时查看 error。
+}

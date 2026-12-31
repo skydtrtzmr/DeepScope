@@ -1,0 +1,15 @@
+meta {
+  name: 查询业务域
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{knowledgeUrl}}/api/domain/{{domain}}
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 200
+}

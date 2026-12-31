@@ -1,0 +1,15 @@
+meta {
+  name: 列出已注册业务域
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{knowledgeUrl}}/api/domains
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 200
+}

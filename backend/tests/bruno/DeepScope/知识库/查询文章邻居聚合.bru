@@ -1,0 +1,29 @@
+meta {
+  name: 查询文章邻居聚合
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{knowledgeUrl}}/api/knowledge/domains/{{domain}}/neighbor-groups
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "id": "{{anchorId}}",
+    "fields": [],
+    "hierarchy": "folder",
+    "path": [],
+    "limit": 5
+  }
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  先用空 path 查询顶层组。将返回的某个 groups[].path 整体复制到请求体的 path 中，再发请求查看该组的子组或成员。
+}

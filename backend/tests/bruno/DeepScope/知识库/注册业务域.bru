@@ -1,0 +1,25 @@
+meta {
+  name: 注册业务域
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{knowledgeUrl}}/api/domain/{{domain}}
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "title": "{{domainTitle}}"
+  }
+}
+
+assert {
+  res.status: eq 201
+}
+
+docs {
+  首次接入 Markdown 时运行。业务域编号与 input 下的目录名对应。已注册时返回 409，可以继续查询或构建。
+}

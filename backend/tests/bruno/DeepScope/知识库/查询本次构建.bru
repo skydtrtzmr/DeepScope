@@ -1,0 +1,19 @@
+meta {
+  name: 查询本次构建
+  type: http
+  seq: 8
+}
+
+get {
+  url: {{knowledgeUrl}}/api/knowledge/domains/{{domain}}/build/{{jobId}}
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  先运行“构建并发布知识库”，或从查询最近构建的响应中取得任务 id。
+}

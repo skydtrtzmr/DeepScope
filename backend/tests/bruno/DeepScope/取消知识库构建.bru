@@ -5,12 +5,20 @@ meta {
 }
 
 post {
-  url: {{ip}}/api/tasks/{{jobId}}/cancel
+  url: {{knowledgeUrl}}/api/tasks/{{jobId}}/cancel
   body: none
-  auth: inherit
+  auth: none
 }
 
 settings {
   encodeUrl: true
   timeout: 0
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  选择“知识库本地”环境。仅在确实需要停止构建时发送；已结束的任务可能返回 409。
 }

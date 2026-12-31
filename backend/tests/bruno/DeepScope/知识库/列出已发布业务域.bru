@@ -1,0 +1,15 @@
+meta {
+  name: 列出已发布业务域
+  type: http
+  seq: 9
+}
+
+get {
+  url: {{knowledgeUrl}}/api/knowledge/domains?include_names=true
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 200
+}
